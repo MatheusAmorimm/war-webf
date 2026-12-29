@@ -57,8 +57,8 @@ export function calculateReinforcements(
   return { free, byContinent };
 }
 
-export function getTotalReinforcements(pool: ReinforcementPool): number {
-  let total = pool.free;
+export function getTotalContinentReinforcements(pool: ReinforcementPool): number {
+  let total = 0;
   for (const amount of Object.values(pool.byContinent)) {
     if (amount !== undefined) {
       total += amount;
@@ -67,8 +67,16 @@ export function getTotalReinforcements(pool: ReinforcementPool): number {
   return total;
 }
 
+export function getTotalReinforcements(pool: ReinforcementPool): number {
+  return pool.free + getTotalContinentReinforcements(pool);
+}
+
+// RN-14: Mandatory continent bonus troops must be placed BEFORE free troops unlock.
 export function getAvailableForTerritory(pool: ReinforcementPool, continentId: ContinentId): number {
-  return pool.free + (pool.byContinent[continentId] ?? 0);
+  if (getTotalContinentReinforcements(pool) > 0) {
+    return pool.byContinent[continentId] ?? 0;
+  }
+  return pool.free;
 }
 
 // RN-15: Consumes continent-restricted pool first, then free pool, returning a record for undo.

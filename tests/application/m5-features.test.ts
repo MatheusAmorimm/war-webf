@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GameAuthority } from '@/application/session/authority';
 import { ClientSession } from '@/application/session/client-session';
 import { CLASSIC_BOARD_INDEX } from '@/domain/board/classic-board';
-import { getOwnedTerritories } from '@/domain/rules/reinforcement';
+import { getAvailableForTerritory, getOwnedTerritories } from '@/domain/rules/reinforcement';
 import { FakeClock } from '@/infrastructure/clock/system-clock';
 import { createLoopbackNetwork } from '@/infrastructure/net/loopback-transport';
 import { SeededRng } from '@/infrastructure/rng/seeded-rng';
@@ -110,14 +110,22 @@ describe('M5 features: turn timer (RN-71) & spectator mode', () => {
     // Spectator attempting a command must be rejected and state unchanged.
     const state = authority.getGameState()!;
     const activeId = state.players[state.currentPlayerIndex]!.id;
-    const anyOwned = getOwnedTerritories(activeId, state.territories, CLASSIC_BOARD_INDEX)[0]!;
-    spectator.sendCommand({ type: 'PlaceArmies', territoryId: anyOwned, amount: 1 });
+    const owned = getOwnedTerritories(activeId, state.territories, CLASSIC_BOARD_INDEX);
+    const validOwned =
+      owned.find(
+        (tid) =>
+          getAvailableForTerritory(
+            state.reinforcements,
+            CLASSIC_BOARD_INDEX.territoriesById[tid].continent
+          ) > 0
+      ) ?? owned[0]!;
+    spectator.sendCommand({ type: 'PlaceArmies', territoryId: validOwned, amount: 1 });
     expect(spectator.getSnapshot().lastError?.code).toBe('UNAUTHENTICATED');
     expect(authority.getGameState()?.version).toBe(0);
 
     // Spectator receives live updates when active player plays.
     const activeClient = host.getSnapshot().seatId === activeId ? host : guest;
-    activeClient.sendCommand({ type: 'PlaceArmies', territoryId: anyOwned, amount: 1 });
+    activeClient.sendCommand({ type: 'PlaceArmies', territoryId: validOwned, amount: 1 });
     expect(spectator.getSnapshot().view?.version).toBe(1);
 
     spectator.dispose();

@@ -14,6 +14,7 @@ Cada arquivo registra uma decisão técnica relevante, seu contexto, alternativa
 | [ADR-005](ADR-005-multiplayer-autoritativo-e-evolucao-servidor.md) | Abstração de transporte autoritativo na Vercel (Host P2P + TURN → Servidor externo) | Aceito |
 | [ADR-006](ADR-006-adjacencia-congo-egito-e-remanejamento-adjacente.md) | Adjacência Congo ↔ Egito e remanejamento apenas entre adjacentes | Aceito |
 | [ADR-007](ADR-007-adjacencia-egito-franca.md) | Adjacência marítima Egito ↔ França e rotas canônicas | Aceito |
+| [ADR-008](ADR-008-ajustes-adjacencias-combate-eliminacao.md) | Ajustes de adjacências, bônus primeiro, dados simétricos e 1 carta na eliminação | Aceito |
 
 ## Template mínimo
 

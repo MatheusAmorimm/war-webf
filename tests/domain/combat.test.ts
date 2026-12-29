@@ -141,7 +141,42 @@ describe('Combat & Occupation (RN-11, RN-28, RN-30..RN-36)', () => {
     expect(attack.value.state.pendingOccupation?.max).toBe(7);
   });
 
-  it('RN-28 / RN-55: transfers eliminated player cards to conqueror when rule enabled', () => {
+  it('RN-32: defense rolls at most the same number of dice used by the attacker (1x1, 2x2, 3x3)', () => {
+    const state = makeAttackState(2);
+    const active = state.players[state.currentPlayerIndex]!;
+    const other = state.players[(state.currentPlayerIndex + 1) % 3]!;
+    const territories = {
+      ...state.territories,
+      brasil: { ownerId: active.id, armies: 8, fortifiedIn: 0 },
+      argentina: { ownerId: other.id, armies: 5, fortifiedIn: 0 },
+    };
+
+    const oneDie = applyCommand(
+      { ...state, territories },
+      { type: 'Attack', actorId: active.id, from: 'brasil', to: 'argentina', diceCount: 1 },
+      fixedRng([6, 4])
+    );
+    expect(oneDie.ok).toBe(true);
+    if (oneDie.ok) {
+      const ev = oneDie.value.events.find((e) => e.type === 'AttackResolved');
+      expect(ev?.attackerRolls).toHaveLength(1);
+      expect(ev?.defenderRolls).toHaveLength(1);
+    }
+
+    const twoDice = applyCommand(
+      { ...state, territories },
+      { type: 'Attack', actorId: active.id, from: 'brasil', to: 'argentina', diceCount: 2 },
+      fixedRng([6, 4, 5, 2])
+    );
+    expect(twoDice.ok).toBe(true);
+    if (twoDice.ok) {
+      const ev = twoDice.value.events.find((e) => e.type === 'AttackResolved');
+      expect(ev?.attackerRolls).toHaveLength(2);
+      expect(ev?.defenderRolls).toHaveLength(2);
+    }
+  });
+
+  it('RN-28 / RN-55: transfers exactly 1 card to conqueror on elimination and discards the rest', () => {
     const base = makeAttackState(2);
     const active = base.players[base.currentPlayerIndex]!;
     const defender = base.players[(base.currentPlayerIndex + 1) % 3]!;
@@ -159,7 +194,11 @@ describe('Combat & Occupation (RN-11, RN-28, RN-30..RN-36)', () => {
       }
     }
 
-    const defenderCards = [{ id: asCardId('d_card'), kind: 'wild' as const }];
+    const defenderCards = [
+      { id: asCardId('d_card_1'), kind: 'wild' as const },
+      { id: asCardId('d_card_2'), kind: 'wild' as const },
+      { id: asCardId('d_card_3'), kind: 'wild' as const },
+    ];
     const players = base.players.map((p) => {
       if (p.id === defender.id) return { ...p, hand: defenderCards };
       if (p.id === active.id) return { ...p, objective: { id: asPlayerId('t24') as never, type: 'territories' as const, count: 24, minArmiesPerTerritory: 1 } };
@@ -169,7 +208,7 @@ describe('Combat & Occupation (RN-11, RN-28, RN-30..RN-36)', () => {
     const attack = applyCommand(
       { ...base, territories, players },
       { type: 'Attack', actorId: active.id, from: 'brasil', to: 'argentina', diceCount: 3 },
-      fixedRng([6, 5, 4, 1])
+      fixedRng([6, 5, 4, 1, 0])
     );
     expect(attack.ok).toBe(true);
     if (!attack.ok) return;
@@ -179,6 +218,7 @@ describe('Combat & Occupation (RN-11, RN-28, RN-30..RN-36)', () => {
     expect(nextDef.alive).toBe(false);
     expect(nextDef.eliminatedBy).toBe(active.id);
     expect(nextActive.hand).toHaveLength(1);
+    expect(attack.value.state.discard).toHaveLength(base.discard.length + 2);
     expect(attack.value.events.some((e) => e.type === 'PlayerEliminated')).toBe(true);
   });
 });

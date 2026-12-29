@@ -578,19 +578,6 @@
     },
     {
       "from": "groenlandia",
-      "to": "ottawa",
-      "fromPoint": [
-        -21.29,
-        -24.12
-      ],
-      "toPoint": [
-        -27.8,
-        -16.52
-      ],
-      "wrap": false
-    },
-    {
-      "from": "groenlandia",
       "to": "labrador",
       "fromPoint": [
         -17.81,
@@ -867,7 +854,7 @@
     "territoryCount": 42,
     "totalVertices": 9716,
     "estimatedTriangles": 77728,
-    "seaRouteCount": 24,
+    "seaRouteCount": 23,
     "landNeighborPairCount": 45
   }
 }

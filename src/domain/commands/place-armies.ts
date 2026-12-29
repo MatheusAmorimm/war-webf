@@ -6,6 +6,7 @@ import { MANDATORY_TRADE_HAND_SIZE } from '@/domain/rules/cards';
 import {
   consumeReinforcements,
   getAvailableForTerritory,
+  getTotalContinentReinforcements,
   restoreReinforcements,
 } from '@/domain/rules/reinforcement';
 import { err, ok } from '@/shared/result';
@@ -47,7 +48,17 @@ export function handlePlaceArmies(
     return err(violation('NOT_TERRITORY_OWNER', 'RN-13'));
   }
 
+  const pendingContinentTotal = getTotalContinentReinforcements(state.reinforcements);
   const available = getAvailableForTerritory(state.reinforcements, territoryDef.continent);
+  if (pendingContinentTotal > 0 && (state.reinforcements.byContinent[territoryDef.continent] ?? 0) === 0) {
+    return err(
+      violation(
+        'NOT_ENOUGH_REINFORCEMENTS',
+        'RN-14',
+        'Posicione primeiro os bônus de continente antes das tropas livres.'
+      )
+    );
+  }
   if (command.amount > available) {
     return err(
       violation(

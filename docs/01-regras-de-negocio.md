@@ -66,7 +66,8 @@ Configuração: `rules.firstRoundNoAttack = true`. `[DIV-03]` o legado permite a
 posicionáveis em **qualquer** território próprio.
 
 **RN-14 — Bônus de continente.** Para cada continente inteiramente dominado no início da vez, o jogador recebe o bônus
-da tabela abaixo. **Esses exércitos só podem ser posicionados em territórios daquele continente.**
+da tabela abaixo. **Esses exércitos só podem ser posicionados em territórios daquele continente e devem ser posicionados
+antes que as tropas livres (`free`) sejam liberadas.**
 `[DIV-04]` o legado soma o bônus ao total livre.
 
 | Continente | Territórios | Bônus |
@@ -116,7 +117,8 @@ recebe **exatamente 1 carta** do topo do baralho (no máximo 1 por vez).
 o descarte é embaralhado e vira o novo baralho. `[DIV-05]` o legado devolve as cartas ao topo do baralho
 (a próxima carta comprada é a recém-trocada).
 
-**RN-28 — Cartas do eliminado.** Quem elimina um jogador recebe todas as cartas dele (configurável em `rules.conquerorTakesCards`, padrão `true`).
+**RN-28 — Cartas do eliminado.** Quem elimina um jogador recebe **exatamente 1 carta** aleatória dele (as demais cartas
+da mão do eliminado vão para o descarte; configurável em `rules.conquerorTakesCards`, padrão `true`).
 Se isso levar a 5+ cartas, a troca obrigatória (RN-25) acontece no início da próxima vez desse jogador.
 
 ---
@@ -129,7 +131,8 @@ Bloqueado na primeira rodada (RN-11). Bloqueado enquanto houver ocupação pende
 
 **RN-31 — Dados do atacante.** Escolhe de 1 a `min(3, exércitosNaOrigem − 1)` dados. Sempre fica ≥ 1 exército na origem.
 
-**RN-32 — Dados do defensor.** Automático: `min(3, exércitosNoDefensor)` dados.
+**RN-32 — Dados do defensor.** Automático e simétrico ao ataque: `min(3, exércitosNoDefensor, dadosDoAtacante)` dados
+(ex.: ataque com 1 dado → defesa joga com 1 dado; ataque com 2 → defesa com até 2; ataque com 3 → defesa com até 3).
 
 **RN-33 — Resolução.** Ordenam-se os dados de cada lado em ordem decrescente e comparam-se em pares (maior com maior…),
 até o menor número de dados entre os lados. Em cada par, o maior vence; **empate favorece a defesa**.

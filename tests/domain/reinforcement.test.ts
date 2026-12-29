@@ -50,17 +50,17 @@ describe('Reinforcements (RN-13..RN-16, SEC-03)', () => {
     expect(freePool.free).toBe(5);
     expect(freePool.byContinent).toEqual({});
 
-    // Placing all 5 armies on alasca must fail when SA bonus is restricted.
+    // RN-14: Placing on alasca BEFORE South America bonus is exhausted must fail.
     const restrictedState: GameState = { ...base, territories, reinforcements: pool };
     const badPlace = applyCommand(
       restrictedState,
-      { type: 'PlaceArmies', actorId: active.id, territoryId: 'alasca', amount: 4 },
+      { type: 'PlaceArmies', actorId: active.id, territoryId: 'alasca', amount: 1 },
       new SeededRng(1)
     );
     expect(badPlace.ok).toBe(false);
     if (!badPlace.ok) expect(badPlace.error.code).toBe('NOT_ENOUGH_REINFORCEMENTS');
 
-    // Placing 2 on brasil consumes SA bonus first, leaving free=3.
+    // Placing 2 on brasil consumes SA bonus first, unlocking free=3.
     const okPlace = applyCommand(
       restrictedState,
       { type: 'PlaceArmies', actorId: active.id, territoryId: 'brasil', amount: 2 },
@@ -69,6 +69,14 @@ describe('Reinforcements (RN-13..RN-16, SEC-03)', () => {
     expect(okPlace.ok).toBe(true);
     if (!okPlace.ok) return;
     expect(okPlace.value.state.reinforcements).toEqual({ free: 3, byContinent: {} });
+
+    // Once SA bonus is zeroed, free troops can be placed freely on alasca.
+    const okFree = applyCommand(
+      okPlace.value.state,
+      { type: 'PlaceArmies', actorId: active.id, territoryId: 'alasca', amount: 3 },
+      new SeededRng(1)
+    );
+    expect(okFree.ok).toBe(true);
 
     // RN-16: Undo restores both territory armies and exact continent pool.
     const undone = applyCommand(

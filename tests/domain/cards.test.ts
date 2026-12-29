@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyCommand } from '@/domain/commands/apply-command';
 import type { Card, GameState } from '@/domain/model/entities';
 import { asCardId, asPlayerId } from '@/domain/model/ids';
-import { drawCard, getNextTradeBonus, isValidCardSet } from '@/domain/rules/cards';
+import { drawCard, getNextTradeBonus, getUpcomingTradeBonuses, isValidCardSet } from '@/domain/rules/cards';
 import { createGame } from '@/domain/setup/create-game';
 import { SeededRng } from '@/infrastructure/rng/seeded-rng';
 
@@ -37,10 +37,12 @@ describe('Cards (RN-20..RN-27, SEC-06)', () => {
     expect(isValidCardSet([t, s])).toBe(false);
   });
 
-  it('RN-23: computes global trade progression accurately', () => {
+  it('RN-23: computes global trade progression and upcoming 5 bonuses accurately', () => {
     expect([0, 1, 2, 3, 4, 5, 6, 7, 8].map(getNextTradeBonus)).toEqual([
       4, 6, 8, 10, 12, 15, 20, 25, 30,
     ]);
+    expect(getUpcomingTradeBonuses(0, 5)).toEqual([4, 6, 8, 10, 12]);
+    expect(getUpcomingTradeBonuses(3, 5)).toEqual([10, 12, 15, 20, 25]);
   });
 
   it('RN-24 / RN-25 / RN-27 / SEC-06: trades by CardId, adds +2 on owned territories, sends to discard, blocks placing with 5+ cards', () => {

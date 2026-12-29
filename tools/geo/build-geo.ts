@@ -540,11 +540,10 @@ function main(): void {
     continentOutlines[continent.id] = toMultiPolygon2D(merged);
   }
 
-  // 6. Emit the 24 canonical maritime/long-distance attack routes explicitly (never bogus overland pairs).
+  // 6. Emit the 23 canonical maritime/long-distance attack routes explicitly (never bogus overland pairs).
   const maritimeEdges = new Set<string>([
     edgeKey('alasca', 'vladivostok'),
     edgeKey('mackenzie', 'groenlandia'),
-    edgeKey('ottawa', 'groenlandia'),
     edgeKey('labrador', 'groenlandia'),
     edgeKey('groenlandia', 'islandia'),
     edgeKey('islandia', 'inglaterra'),

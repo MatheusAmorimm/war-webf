@@ -65,6 +65,14 @@ export function getNextTradeBonus(tradeCount: number): number {
   return 15 + (tradeCount - 5) * 5;
 }
 
+export function getUpcomingTradeBonuses(tradeCount: number, count = 5): number[] {
+  const bonuses: number[] = [];
+  for (let i = 0; i < count; i++) {
+    bonuses.push(getNextTradeBonus(tradeCount + i));
+  }
+  return bonuses;
+}
+
 // RN-26, RN-27: Draw from deck top; reshuffle discard pile into deck when empty.
 export function drawCard(
   deck: readonly Card[],

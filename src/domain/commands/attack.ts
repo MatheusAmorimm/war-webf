@@ -58,6 +58,7 @@ function applyConquest(
   attackerArmies: number,
   lastDiceUsed: number,
   previousOwnerId: PlayerState['id'],
+  rng: RngPort,
   boardIndex: BoardIndex
 ): { readonly state: GameState; readonly events: readonly DomainEvent[] } {
   const attacker = state.players[state.currentPlayerIndex] as PlayerState;
@@ -80,14 +81,20 @@ function applyConquest(
     maxOccupation: bounds.max,
   });
 
-  // RN-55 & RN-28: Handle defender elimination and optional card transfer.
+  // RN-55 & RN-28: Handle defender elimination and transfer at most 1 card to conqueror (rest discarded).
   let players = state.players;
   const remainingDefenderTerritories = getOwnedTerritories(previousOwnerId, territories, boardIndex);
   if (remainingDefenderTerritories.length === 0) {
     const defender = players.find((p) => p.id === previousOwnerId);
     if (defender && defender.alive) {
-      const transferredCards = state.rules.conquerorTakesCards ? defender.hand : [];
-      const discardedFromElimination = state.rules.conquerorTakesCards ? [] : defender.hand;
+      let transferredCards: readonly PlayerState['hand'][number][] = [];
+      let discardedFromElimination: readonly PlayerState['hand'][number][] = defender.hand;
+      if (state.rules.conquerorTakesCards && defender.hand.length > 0) {
+        const pickIdx = rng.nextInt(0, defender.hand.length - 1);
+        const stolen = defender.hand[pickIdx] as PlayerState['hand'][number];
+        transferredCards = [stolen];
+        discardedFromElimination = defender.hand.filter((_, idx) => idx !== pickIdx);
+      }
 
       players = players.map((p) => {
         if (p.id === defender.id) {
@@ -191,7 +198,8 @@ export function handleAttack(
     );
   }
 
-  const defenderDice = Math.min(MAX_DEFENSE_DICE, toState.armies);
+  // RN-32: Defense rolls at most the same number of dice used by the attacker (1x1, 2x2, 3x3).
+  const defenderDice = Math.min(MAX_DEFENSE_DICE, toState.armies, command.diceCount);
   const roll = resolveDiceRoll(command.diceCount, defenderDice, rng);
   const player = state.players[state.currentPlayerIndex] as PlayerState;
 
@@ -220,6 +228,7 @@ export function handleAttack(
       nextAttackerArmies,
       command.diceCount,
       toState.ownerId,
+      rng,
       boardIndex
     );
     return ok({ state: conquest.state, events: [...events, ...conquest.events] });

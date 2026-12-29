@@ -24,7 +24,7 @@ describe('CLASSIC_BOARD invariants (docs/02-mapa-e-territorios.md)', () => {
     }
   });
 
-  it('has 84 strictly symmetric undirected edges and no self-loops (incl. congo <-> egito, egito <-> franca)', () => {
+  it('has 81 strictly symmetric undirected edges and no self-loops (per ADR-006, ADR-007, ADR-008)', () => {
     const uniqueEdges = new Set<string>();
 
     for (const territory of CLASSIC_BOARD.territories) {
@@ -38,11 +38,17 @@ describe('CLASSIC_BOARD invariants (docs/02-mapa-e-territorios.md)', () => {
       }
     }
 
-    expect(uniqueEdges.size).toBe(84);
+    expect(uniqueEdges.size).toBe(81);
     expect(CLASSIC_BOARD_INDEX.isAdjacent('congo', 'egito')).toBe(true);
     expect(CLASSIC_BOARD_INDEX.isAdjacent('egito', 'congo')).toBe(true);
     expect(CLASSIC_BOARD_INDEX.isAdjacent('egito', 'franca')).toBe(true);
     expect(CLASSIC_BOARD_INDEX.isAdjacent('franca', 'egito')).toBe(true);
+    expect(CLASSIC_BOARD_INDEX.isAdjacent('moscou', 'alemanha')).toBe(false);
+    expect(CLASSIC_BOARD_INDEX.isAdjacent('alemanha', 'moscou')).toBe(false);
+    expect(CLASSIC_BOARD_INDEX.isAdjacent('ottawa', 'groenlandia')).toBe(false);
+    expect(CLASSIC_BOARD_INDEX.isAdjacent('groenlandia', 'ottawa')).toBe(false);
+    expect(CLASSIC_BOARD_INDEX.isAdjacent('california', 'ottawa')).toBe(false);
+    expect(CLASSIC_BOARD_INDEX.isAdjacent('ottawa', 'california')).toBe(false);
   });
 
   it('is fully connected', () => {

@@ -29,11 +29,11 @@ As **figuras das cartas** (▲ = `triangle`, ■ = `square`, ● = `circle`) **n
 |----|------|------------|
 | `alasca` | Alasca | mackenzie, vancouver, **vladivostok** |
 | `mackenzie` | Mackenzie | alasca, vancouver, ottawa, groenlandia |
-| `groenlandia` | Groenlândia | mackenzie, ottawa, labrador, **islandia** |
+| `groenlandia` | Groenlândia | mackenzie, labrador, **islandia** |
 | `vancouver` | Vancouver | alasca, mackenzie, ottawa, california |
-| `ottawa` | Ottawa | mackenzie, groenlandia, vancouver, labrador, california, novayork |
+| `ottawa` | Ottawa | mackenzie, vancouver, labrador, novayork |
 | `labrador` | Labrador | groenlandia, ottawa, novayork |
-| `california` | Califórnia | vancouver, ottawa, novayork, mexico |
+| `california` | Califórnia | vancouver, novayork, mexico |
 | `novayork` | Nova York | ottawa, labrador, california, mexico |
 | `mexico` | México | california, novayork, **venezuela** |
 
@@ -54,9 +54,9 @@ As **figuras das cartas** (▲ = `triangle`, ■ = `square`, ● = `circle`) **n
 | `inglaterra` | Inglaterra | islandia, suecia, franca, alemanha |
 | `suecia` | Suécia | islandia, inglaterra, alemanha, moscou |
 | `franca` | França | inglaterra, alemanha, polonia, **argelia**, **egito** |
-| `alemanha` | Alemanha | inglaterra, suecia, franca, polonia, moscou |
+| `alemanha` | Alemanha | inglaterra, suecia, franca, polonia |
 | `polonia` | Polônia | franca, alemanha, moscou, **egito**, **orientemedio** |
-| `moscou` | Moscou | suecia, alemanha, polonia, **omsk**, **aral**, **orientemedio** |
+| `moscou` | Moscou | suecia, polonia, **omsk**, **aral**, **orientemedio** |
 
 ### África (`af`)
 
@@ -100,13 +100,13 @@ As **figuras das cartas** (▲ = `triangle`, ■ = `square`, ● = `circle`) **n
 ## 3. Invariantes do grafo (testar automaticamente)
 
 - 42 territórios; contagem por continente conforme tabela da seção 1.
-- **84 arestas**, todas **simétricas** (se A→B então B→A). O código **não** deve "consertar" simetria em runtime
+- **81 arestas**, todas **simétricas** (se A→B então B→A). O código **não** deve "consertar" simetria em runtime
   (o legado faz isso); a simetria é verificada por teste.
 - Grafo **conexo**.
 - Nenhuma aresta de um território para ele mesmo; nenhum ID desconhecido.
 
-`[VERIFICAR]` Algumas arestas variam entre edições do tabuleiro físico (ex.: `groenlandia–ottawa`, `alemanha–moscou`,
-`polonia–egito`, `franca–polonia`). O grafo acima é o **canônico do projeto** até que o dono confirme com o tabuleiro.
+`[VERIFICAR]` Algumas arestas variam entre edições do tabuleiro físico (ex.: `polonia–egito`, `franca–polonia`).
+As arestas `moscou–alemanha`, `ottawa–groenlandia` e `california–ottawa` foram removidas conforme `ADR-008`.
 
 ## 4. Ligações marítimas (desenho)
 

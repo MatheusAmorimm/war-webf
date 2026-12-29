@@ -16,7 +16,7 @@ const CONTINENTS: readonly ContinentDef[] = Object.freeze([
   Object.freeze({ id: 'oc', name: 'Oceania', bonus: 2 }),
 ]);
 
-// Canonical adjacency graph from docs/02-mapa-e-territorios.md (42 territories, 84 symmetric edges).
+// Canonical adjacency graph from docs/02-mapa-e-territorios.md (42 territories, 81 symmetric edges).
 const TERRITORIES: readonly TerritoryDef[] = Object.freeze([
   // América do Norte (9)
   freezeTerritory({
@@ -35,7 +35,7 @@ const TERRITORIES: readonly TerritoryDef[] = Object.freeze([
     id: 'groenlandia',
     name: 'Groenlândia',
     continent: 'na',
-    neighbors: ['mackenzie', 'ottawa', 'labrador', 'islandia'],
+    neighbors: ['mackenzie', 'labrador', 'islandia'],
   }),
   freezeTerritory({
     id: 'vancouver',
@@ -47,7 +47,7 @@ const TERRITORIES: readonly TerritoryDef[] = Object.freeze([
     id: 'ottawa',
     name: 'Ottawa',
     continent: 'na',
-    neighbors: ['mackenzie', 'groenlandia', 'vancouver', 'labrador', 'california', 'novayork'],
+    neighbors: ['mackenzie', 'vancouver', 'labrador', 'novayork'],
   }),
   freezeTerritory({
     id: 'labrador',
@@ -59,7 +59,7 @@ const TERRITORIES: readonly TerritoryDef[] = Object.freeze([
     id: 'california',
     name: 'Califórnia',
     continent: 'na',
-    neighbors: ['vancouver', 'ottawa', 'novayork', 'mexico'],
+    neighbors: ['vancouver', 'novayork', 'mexico'],
   }),
   freezeTerritory({
     id: 'novayork',
@@ -129,7 +129,7 @@ const TERRITORIES: readonly TerritoryDef[] = Object.freeze([
     id: 'alemanha',
     name: 'Alemanha',
     continent: 'eu',
-    neighbors: ['inglaterra', 'suecia', 'franca', 'polonia', 'moscou'],
+    neighbors: ['inglaterra', 'suecia', 'franca', 'polonia'],
   }),
   freezeTerritory({
     id: 'polonia',
@@ -141,7 +141,7 @@ const TERRITORIES: readonly TerritoryDef[] = Object.freeze([
     id: 'moscou',
     name: 'Moscou',
     continent: 'eu',
-    neighbors: ['suecia', 'alemanha', 'polonia', 'omsk', 'aral', 'orientemedio'],
+    neighbors: ['suecia', 'polonia', 'omsk', 'aral', 'orientemedio'],
   }),
 
   // África (6)
