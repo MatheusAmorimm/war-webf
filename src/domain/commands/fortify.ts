@@ -35,8 +35,9 @@ export function handleFortify(
   }
 
   if (!canFortifyRoute(command.from, command.to, player.id, state.territories, state.rules, boardIndex)) {
-    const code = state.rules.fortifyMode === 'adjacentOnce' ? 'NOT_ADJACENT' : 'NO_CONNECTED_PATH';
-    return err(violation(code, 'RN-40'));
+    return err(
+      violation('NOT_ADJACENT', 'RN-40', 'As tropas só podem ser remanejadas para territórios adjacentes.')
+    );
   }
 
   const movable = getMovableArmies(fromState);

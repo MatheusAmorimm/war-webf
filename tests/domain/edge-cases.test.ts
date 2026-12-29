@@ -4,7 +4,7 @@ import { applyCommand } from '@/domain/commands/apply-command';
 import type { Card, GameState } from '@/domain/model/entities';
 import { asCardId, asObjectiveId, asPlayerId } from '@/domain/model/ids';
 import type { RngPort } from '@/domain/ports';
-import { canFortifyRoute, isConnectedOwnedPath } from '@/domain/rules/fortify';
+import { canFortifyRoute } from '@/domain/rules/fortify';
 import { evaluatePlayerVictory } from '@/domain/rules/objectives';
 import { getOwnedTerritories, getTotalReinforcements } from '@/domain/rules/reinforcement';
 import { createGame } from '@/domain/setup/create-game';
@@ -280,7 +280,6 @@ describe('Domain edge cases & error branches', () => {
       ).ok
     ).toBe(false);
 
-    expect(isConnectedOwnedPath('brasil', 'brasil', active.id, territories, CLASSIC_BOARD_INDEX)).toBe(false);
     expect(canFortifyRoute('brasil', 'brasil', active.id, territories, base.rules, CLASSIC_BOARD_INDEX)).toBe(false);
     expect(canFortifyRoute('brasil', 'argentina', active.id, territories, base.rules, CLASSIC_BOARD_INDEX)).toBe(false);
     expect(getTotalReinforcements({ free: 3, byContinent: { sa: 2, oc: 2 } })).toBe(7);

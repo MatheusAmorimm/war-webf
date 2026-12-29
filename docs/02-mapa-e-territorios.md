@@ -53,7 +53,7 @@ As **figuras das cartas** (▲ = `triangle`, ■ = `square`, ● = `circle`) **n
 | `islandia` | Islândia | **groenlandia**, inglaterra, suecia |
 | `inglaterra` | Inglaterra | islandia, suecia, franca, alemanha |
 | `suecia` | Suécia | islandia, inglaterra, alemanha, moscou |
-| `franca` | França | inglaterra, alemanha, polonia, **argelia** |
+| `franca` | França | inglaterra, alemanha, polonia, **argelia**, **egito** |
 | `alemanha` | Alemanha | inglaterra, suecia, franca, polonia, moscou |
 | `polonia` | Polônia | franca, alemanha, moscou, **egito**, **orientemedio** |
 | `moscou` | Moscou | suecia, alemanha, polonia, **omsk**, **aral**, **orientemedio** |
@@ -63,8 +63,8 @@ As **figuras das cartas** (▲ = `triangle`, ■ = `square`, ● = `circle`) **n
 | ID | Nome | Adjacentes |
 |----|------|------------|
 | `argelia` | Argélia | **brasil**, **franca**, egito, congo, sudao |
-| `egito` | Egito | **polonia**, argelia, sudao, **orientemedio** |
-| `congo` | Congo | argelia, sudao, africasul |
+| `egito` | Egito | **polonia**, **franca**, argelia, congo, sudao, **orientemedio** |
+| `congo` | Congo | argelia, egito, sudao, africasul |
 | `sudao` | Sudão | argelia, egito, congo, africasul, madagascar |
 | `africasul` | África do Sul | congo, sudao, madagascar |
 | `madagascar` | Madagascar | sudao, africasul |
@@ -100,7 +100,7 @@ As **figuras das cartas** (▲ = `triangle`, ■ = `square`, ● = `circle`) **n
 ## 3. Invariantes do grafo (testar automaticamente)
 
 - 42 territórios; contagem por continente conforme tabela da seção 1.
-- **82 arestas**, todas **simétricas** (se A→B então B→A). O código **não** deve "consertar" simetria em runtime
+- **84 arestas**, todas **simétricas** (se A→B então B→A). O código **não** deve "consertar" simetria em runtime
   (o legado faz isso); a simetria é verificada por teste.
 - Grafo **conexo**.
 - Nenhuma aresta de um território para ele mesmo; nenhum ID desconhecido.
@@ -114,7 +114,7 @@ Arestas do grafo **sem fronteira terrestre** no mapa geográfico são desenhadas
 A lista é **derivada automaticamente** no build do mapa (ver `09-mapa-3d.md` §5), mas espera-se no mínimo:
 
 `groenlandia–islandia`, `islandia–inglaterra`, `islandia–suecia`, `inglaterra–franca`, `inglaterra–alemanha`,
-`inglaterra–suecia`, `brasil–argelia`, `franca–argelia`, `polonia–egito`, `africasul–madagascar`, `sudao–madagascar`,
+`inglaterra–suecia`, `brasil–argelia`, `franca–argelia`, `franca–egito`, `polonia–egito`, `africasul–madagascar`, `sudao–madagascar`,
 `india–sumatra`, `vietna–borneu`, `sumatra–australia`, `borneu–australia`, `novaguine–australia`, `borneu–novaguine`,
 `japao–vladivostok`, `japao–china`, `alasca–vladivostok` (atravessa a borda do mapa — "wrap").
 

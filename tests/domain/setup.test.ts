@@ -140,8 +140,8 @@ describe('Game setup (RN-01..RN-05, RN-20)', () => {
     expect(differences).toBeGreaterThan(0);
   });
 
-  it('RN-60 / RN-61: supports domination mode and defaults to connectedPath fortify', () => {
-    expect(DEFAULT_GAME_RULES.fortifyMode).toBe('connectedPath');
+  it('RN-60 / RN-61: supports domination mode and defaults to adjacentOnce fortify', () => {
+    expect(DEFAULT_GAME_RULES.fortifyMode).toBe('adjacentOnce');
     const res = createGame(
       { players: basePlayers, rules: { victoryMode: 'domination' } },
       new SeededRng(3)

@@ -152,12 +152,9 @@ uniformes em 1..6. Clientes nunca rolam dados.
 
 ## 6. Remanejamento
 
-**RN-40 — Movimento (configurável).** Na fase `fortify`, o criador da sala escolhe `rules.fortifyMode`:
-- `'connectedPath'` (**padrão do projeto**): permite mover exércitos entre **quaisquer dois territórios próprios ligados
-  por um caminho contínuo de territórios próprios** (busca em largura/BFS), quantas vezes quiser, deixando sempre ≥ 1
-  exército na origem.
-- `'adjacentOnce'` (regra clássica Grow): permite mover apenas entre **dois territórios próprios diretamente adjacentes**,
-  quantas vezes quiser, deixando sempre ≥ 1 exército na origem.
+**RN-40 — Movimento (apenas adjacentes).** Na fase `fortify`, o único modo ativo é `rules.fortifyMode = 'adjacentOnce'`
+(regra clássica Grow): tropas só podem ser remanejadas entre **dois territórios próprios diretamente adjacentes**,
+quantas vezes quiser, deixando sempre ≥ 1 exército na origem.
 
 **RN-41 — Uma vez por exército.** Em ambos os modos, cada exército só pode ser remanejado **uma vez por vez**.
 Exércitos que **chegaram** a um território por remanejamento nesta vez (`fortifiedIn`) não podem sair dele de novo nesta vez.
@@ -222,7 +219,7 @@ interface GameRules {
   occupationMax: 'diceUsed' | 'allButOne';       // RN-34 (padrão 'diceUsed' = oficial)
   continentBonusRestricted: boolean;             // RN-14 (padrão true = oficial)
   conquerorTakesCards: boolean;                  // RN-28 (padrão true)
-  fortifyMode: 'connectedPath' | 'adjacentOnce'; // RN-40 (padrão 'connectedPath')
+  fortifyMode: 'adjacentOnce';                   // RN-40 (apenas adjacentes)
   occupiedArmiesCanFortify: boolean;             // RN-41 (padrão true)
   allowReinforceUndo: boolean;                   // RN-16 (padrão true)
   turnTimeLimitSec: number | null;               // RN-71 (padrão null)

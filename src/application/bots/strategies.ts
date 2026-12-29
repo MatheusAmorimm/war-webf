@@ -1,6 +1,6 @@
 import type { ContinentId, TerritoryId } from '@/domain/board/types';
 import { MANDATORY_TRADE_HAND_SIZE, getNextTradeBonus } from '@/domain/rules/cards';
-import { getMovableArmies, isConnectedOwnedPath } from '@/domain/rules/fortify';
+import { getMovableArmies } from '@/domain/rules/fortify';
 import { getOwnedTerritories, getTotalReinforcements } from '@/domain/rules/reinforcement';
 import { isAttackBlockedByRound, isFortifyBlockedByRound } from '@/domain/rules/turn-flow';
 import type { ClientCommandIntent, PlayerPublicView, PlayerView } from '@/application/protocol/messages';
@@ -205,17 +205,7 @@ function decideFortify(
     (a, b) => getEnemyThreat(view, b, self.id, ctx) - getEnemyThreat(view, a, self.id, ctx)
   );
 
-  if (view.rules.fortifyMode === 'connectedPath') {
-    const dest = sortedBorders.find((b) =>
-      isConnectedOwnedPath(source, b, self.id, view.territories, ctx.boardIndex)
-    );
-    if (dest) {
-      return { type: 'Fortify', from: source, to: dest, amount: movable };
-    }
-    return { type: 'EndPhase' };
-  }
-
-  // adjacentOnce: BFS from threatened borders back to find the adjacent step closer to the front.
+  // RN-40: adjacentOnce — BFS from threatened borders back to find the adjacent step closer to the front.
   const distances = new Map<TerritoryId, number>();
   const queue: TerritoryId[] = [];
   for (const border of sortedBorders) {

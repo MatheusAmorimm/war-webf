@@ -10,14 +10,14 @@ import { getOwnedTerritories } from '@/domain/rules/reinforcement';
 import { createGame } from '@/domain/setup/create-game';
 import { SeededRng } from '@/infrastructure/rng/seeded-rng';
 
-function makeTestGame(fortifyMode: 'connectedPath' | 'adjacentOnce' = 'connectedPath'): GameState {
+function makeTestGame(): GameState {
   const created = createGame(
     {
       players: [
         { id: asPlayerId('b1'), name: 'Bot 1', color: 'blue', kind: 'bot' },
         { id: asPlayerId('b2'), name: 'Bot 2', color: 'red', kind: 'bot' },
       ],
-      rules: { fortifyMode },
+      rules: { fortifyMode: 'adjacentOnce' },
     },
     new SeededRng(3)
   );
@@ -63,47 +63,41 @@ describe('Bots & Watchdog (docs/06-bots.md, BUG-01, BUG-10)', () => {
     expect(updatedBot.hand.length).toBeLessThan(5);
   });
 
-  it('BUG-10: bot fortifies interior armies toward threatened border in both connectedPath and adjacentOnce modes', () => {
-    for (const mode of ['connectedPath', 'adjacentOnce'] as const) {
-      const base = makeTestGame(mode);
-      const bot = base.players[base.currentPlayerIndex]!;
-      const enemy = base.players[1 - base.currentPlayerIndex]!;
+  it('BUG-10: bot fortifies interior armies one adjacent step toward threatened border', () => {
+    const base = makeTestGame();
+    const bot = base.players[base.currentPlayerIndex]!;
+    const enemy = base.players[1 - base.currentPlayerIndex]!;
 
-      const territories = { ...base.territories };
-      for (const t of CLASSIC_BOARD_INDEX.board.territories) {
-        territories[t.id] = { ownerId: enemy.id, armies: 1, fortifiedIn: 0 };
-      }
-      // Interior: argentina (connected only to peru & brasil)
-      // Chain to border: peru -> venezuela -> mexico (enemy)
-      territories.argentina = { ownerId: bot.id, armies: 5, fortifiedIn: 0 };
-      territories.brasil = { ownerId: bot.id, armies: 1, fortifiedIn: 0 };
-      territories.peru = { ownerId: bot.id, armies: 1, fortifiedIn: 0 };
-      territories.venezuela = { ownerId: bot.id, armies: 1, fortifiedIn: 0 };
-      territories.argelia = { ownerId: bot.id, armies: 1, fortifiedIn: 0 }; // blocks brasil from being border
-      territories.mexico = { ownerId: enemy.id, armies: 8, fortifiedIn: 0 };
+    const territories = { ...base.territories };
+    for (const t of CLASSIC_BOARD_INDEX.board.territories) {
+      territories[t.id] = { ownerId: enemy.id, armies: 1, fortifiedIn: 0 };
+    }
+    // Interior: argentina (connected only to peru & brasil)
+    // Chain to border: peru -> venezuela -> mexico (enemy)
+    territories.argentina = { ownerId: bot.id, armies: 5, fortifiedIn: 0 };
+    territories.brasil = { ownerId: bot.id, armies: 1, fortifiedIn: 0 };
+    territories.peru = { ownerId: bot.id, armies: 1, fortifiedIn: 0 };
+    territories.venezuela = { ownerId: bot.id, armies: 1, fortifiedIn: 0 };
+    territories.argelia = { ownerId: bot.id, armies: 1, fortifiedIn: 0 }; // blocks brasil from being border
+    territories.mexico = { ownerId: enemy.id, armies: 8, fortifiedIn: 0 };
 
-      const state: GameState = {
-        ...base,
-        round: 2,
-        phase: 'fortify',
-        reinforcements: { free: 0, byContinent: {} },
-        territories,
-      };
+    const state: GameState = {
+      ...base,
+      round: 2,
+      phase: 'fortify',
+      reinforcements: { free: 0, byContinent: {} },
+      territories,
+    };
 
-      const decision = decideSafeBotCommand(state, bot.id, BOT_STRATEGIES.normal, {
-        boardIndex: CLASSIC_BOARD_INDEX,
-        rng: new SeededRng(1),
-      });
-      expect(decision.usedFallback).toBe(false);
-      expect(decision.intent.type).toBe('Fortify');
-      if (decision.intent.type === 'Fortify') {
-        expect(decision.intent.from).toBe('argentina');
-        if (mode === 'connectedPath') {
-          expect(decision.intent.to).toBe('venezuela');
-        } else {
-          expect(['peru', 'brasil']).toContain(decision.intent.to);
-        }
-      }
+    const decision = decideSafeBotCommand(state, bot.id, BOT_STRATEGIES.normal, {
+      boardIndex: CLASSIC_BOARD_INDEX,
+      rng: new SeededRng(1),
+    });
+    expect(decision.usedFallback).toBe(false);
+    expect(decision.intent.type).toBe('Fortify');
+    if (decision.intent.type === 'Fortify') {
+      expect(decision.intent.from).toBe('argentina');
+      expect(['peru', 'brasil']).toContain(decision.intent.to);
     }
   });
 
@@ -122,7 +116,7 @@ describe('Bots & Watchdog (docs/06-bots.md, BUG-01, BUG-10)', () => {
             kind: 'bot' as const,
           })),
           rules: {
-            fortifyMode: seed % 2 === 0 ? 'connectedPath' : 'adjacentOnce',
+            fortifyMode: 'adjacentOnce',
             victoryMode: seed % 5 === 0 ? 'domination' : 'objective',
           },
         },

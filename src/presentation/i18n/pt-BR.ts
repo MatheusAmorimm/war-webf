@@ -22,7 +22,6 @@ export const PHASE_TITLES: Readonly<Record<GamePhase, string>> = Object.freeze({
 });
 
 export const FORTIFY_MODE_LABELS: Readonly<Record<FortifyMode, string>> = Object.freeze({
-  connectedPath: 'Caminho conectado',
   adjacentOnce: 'Apenas adjacentes (Grow)',
 });
 

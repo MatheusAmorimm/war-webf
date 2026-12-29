@@ -29,8 +29,8 @@ export const EMPIRE_BY_COLOR: Readonly<Record<ArmyColor, EmpireInfo>> = Object.f
   yellow: { emperor: 'Catarina', empire: 'Russo', colorLabel: 'Amarelo' },
 });
 
-// RN-40: Host-configurable fortify movement rule.
-export type FortifyMode = 'connectedPath' | 'adjacentOnce';
+// RN-40: Troops can only be fortified to directly adjacent owned territories.
+export type FortifyMode = 'adjacentOnce';
 
 export type OccupationMaxMode = 'diceUsed' | 'allButOne';
 
@@ -59,7 +59,7 @@ export const DEFAULT_GAME_RULES: GameRules = Object.freeze({
   occupationMax: 'diceUsed',
   continentBonusRestricted: true,
   conquerorTakesCards: true,
-  fortifyMode: 'connectedPath',
+  fortifyMode: 'adjacentOnce',
   occupiedArmiesCanFortify: true,
   allowReinforceUndo: true,
   turnTimeLimitSec: null,

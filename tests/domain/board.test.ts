@@ -24,7 +24,7 @@ describe('CLASSIC_BOARD invariants (docs/02-mapa-e-territorios.md)', () => {
     }
   });
 
-  it('has 82 strictly symmetric undirected edges and no self-loops', () => {
+  it('has 84 strictly symmetric undirected edges and no self-loops (incl. congo <-> egito, egito <-> franca)', () => {
     const uniqueEdges = new Set<string>();
 
     for (const territory of CLASSIC_BOARD.territories) {
@@ -38,7 +38,11 @@ describe('CLASSIC_BOARD invariants (docs/02-mapa-e-territorios.md)', () => {
       }
     }
 
-    expect(uniqueEdges.size).toBe(82);
+    expect(uniqueEdges.size).toBe(84);
+    expect(CLASSIC_BOARD_INDEX.isAdjacent('congo', 'egito')).toBe(true);
+    expect(CLASSIC_BOARD_INDEX.isAdjacent('egito', 'congo')).toBe(true);
+    expect(CLASSIC_BOARD_INDEX.isAdjacent('egito', 'franca')).toBe(true);
+    expect(CLASSIC_BOARD_INDEX.isAdjacent('franca', 'egito')).toBe(true);
   });
 
   it('is fully connected', () => {

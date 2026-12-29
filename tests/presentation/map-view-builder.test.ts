@@ -6,14 +6,14 @@ import { createGame } from '@/domain/setup/create-game';
 import { SeededRng } from '@/infrastructure/rng/seeded-rng';
 import { buildGameMapViewModel, getValidTargetsForSelection } from '@/presentation/store/map-view-builder';
 
-function makeState(fortifyMode: 'connectedPath' | 'adjacentOnce'): GameState {
+function makeState(): GameState {
   const created = createGame(
     {
       players: [
         { id: asPlayerId('p1'), name: 'Ana', color: 'blue', kind: 'human' },
         { id: asPlayerId('p2'), name: 'Beto', color: 'red', kind: 'human' },
       ],
-      rules: { fortifyMode },
+      rules: { fortifyMode: 'adjacentOnce' },
     },
     new SeededRng(42)
   );
@@ -42,25 +42,8 @@ function makeState(fortifyMode: 'connectedPath' | 'adjacentOnce'): GameState {
 }
 
 describe('map-view-builder (RN-40, M4)', () => {
-  it('highlights all connected own territories in connectedPath mode and skips isolated ones', () => {
-    const state = makeState('connectedPath');
-    const active = state.players[state.currentPlayerIndex]!;
-    const view = toPlayerView(state, active.id);
-    const targets = getValidTargetsForSelection(view, 'alasca', active.id);
-
-    expect(targets.has('vancouver')).toBe(true);
-    expect(targets.has('california')).toBe(true);
-    expect(targets.has('mexico')).toBe(true);
-    expect(targets.has('argentina')).toBe(false);
-
-    const model = buildGameMapViewModel(view, 'alasca', active.id, true);
-    expect(model.territories.alasca.highlight).toBe('selected');
-    expect(model.territories.mexico.highlight).toBe('fortifyTarget');
-    expect(model.territories.argentina.dimmed).toBe(true);
-  });
-
-  it('highlights only directly adjacent own territories in adjacentOnce mode', () => {
-    const state = makeState('adjacentOnce');
+  it('highlights only directly adjacent own territories during fortify phase', () => {
+    const state = makeState();
     const active = state.players[state.currentPlayerIndex]!;
     const view = toPlayerView(state, active.id);
     const targets = getValidTargetsForSelection(view, 'alasca', active.id);
@@ -68,10 +51,16 @@ describe('map-view-builder (RN-40, M4)', () => {
     expect(targets.has('vancouver')).toBe(true);
     expect(targets.has('california')).toBe(false);
     expect(targets.has('mexico')).toBe(false);
+    expect(targets.has('argentina')).toBe(false);
+
+    const model = buildGameMapViewModel(view, 'alasca', active.id, true);
+    expect(model.territories.alasca.highlight).toBe('selected');
+    expect(model.territories.vancouver.highlight).toBe('fortifyTarget');
+    expect(model.territories.mexico.dimmed).toBe(true);
   });
 
   it('highlights adjacent enemies during attack phase', () => {
-    const state: GameState = { ...makeState('connectedPath'), phase: 'attack' };
+    const state: GameState = { ...makeState(), phase: 'attack' };
     const active = state.players[state.currentPlayerIndex]!;
     const view = toPlayerView(state, active.id);
     const targets = getValidTargetsForSelection(view, 'alasca', active.id);
@@ -81,4 +70,3 @@ describe('map-view-builder (RN-40, M4)', () => {
     expect(targets.has('vancouver')).toBe(false); // own territory
   });
 });
-
