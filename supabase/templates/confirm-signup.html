@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Confirme seu alistamento — WAR Tático</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#07111b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#f1f5f9;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#07111b;width:100%;">
+      <tr>
+        <td align="center" style="padding:36px 16px;">
+          <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background-color:#0e1b2a;border:1px solid #c4a259;border-radius:14px;overflow:hidden;border-collapse:separate;">
+            <!-- Header -->
+            <tr>
+              <td align="center" style="background-color:#0b1824;padding:28px 24px 22px 24px;border-bottom:1px solid #4d3f22;">
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td align="center" valign="middle" style="width:52px;height:52px;background-color:#c4a259;border-radius:12px;font-family:Georgia,'Times New Roman',serif;font-size:28px;font-weight:bold;color:#16110c;line-height:52px;">
+                      W
+                    </td>
+                  </tr>
+                </table>
+                <div style="margin-top:14px;font-size:11px;font-weight:700;letter-spacing:2.4px;color:#edd26f;text-transform:uppercase;">
+                  Comando Geral • Alistamento
+                </div>
+                <h1 style="margin:6px 0 0 0;font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:bold;letter-spacing:1.2px;color:#f8fafc;">
+                  WAR TÁTICO
+                </h1>
+              </td>
+            </tr>
+
+            <!-- Body -->
+            <tr>
+              <td style="padding:32px 30px 26px 30px;">
+                <h2 style="margin:0 0 14px 0;font-size:20px;font-weight:700;color:#edd26f;">
+                  Confirme seu alistamento, Comandante
+                </h2>
+                <p style="margin:0 0 16px 0;font-size:15px;line-height:1.65;color:#e2e8f0;">
+                  Sua conta foi registrada para o e-mail <strong style="color:#ffffff;">{{ .Email }}</strong>. Para ativar seu perfil, histórico de partidas, conquistas e convites de amigos, confirme sua identidade no botão abaixo:
+                </p>
+
+                <!-- CTA Button -->
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:26px 0 24px 0;">
+                  <tr>
+                    <td align="center">
+                      <a href="{{ .ConfirmationURL }}" target="_blank" style="display:inline-block;background-color:#c4a259;color:#16110c;font-size:15px;font-weight:800;letter-spacing:0.6px;text-decoration:none;padding:14px 34px;border-radius:10px;border:1px solid #edd26f;text-transform:uppercase;">
+                        &#9876; Confirmar Alistamento
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+
+                <!-- Briefing Box -->
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#091420;border:1px solid #263b52;border-radius:10px;margin-bottom:22px;">
+                  <tr>
+                    <td style="padding:14px 18px;font-size:13px;line-height:1.55;color:#cbd5e1;">
+                      <strong style="color:#edd26f;">Próxima ordem:</strong> após confirmar, entre no Hub de Comando para criar uma sala online, convidar seus amigos ou enfrentar a IA no mapa mundial 3D.
+                    </td>
+                  </tr>
+                </table>
+
+                <!-- Fallback Link -->
+                <p style="margin:0 0 6px 0;font-size:12px;color:#94a3b8;">
+                  Se o botão não abrir, copie e cole este link no navegador:
+                </p>
+                <p style="margin:0;font-size:12px;line-height:1.5;word-break:break-all;">
+                  <a href="{{ .ConfirmationURL }}" style="color:#edd26f;text-decoration:underline;">{{ .ConfirmationURL }}</a>
+                </p>
+              </td>
+            </tr>
+
+            <!-- Footer -->
+            <tr>
+              <td align="center" style="background-color:#091420;padding:18px 24px;border-top:1px solid #1e2f42;font-size:11px;line-height:1.6;color:#64748b;">
+                Se você não solicitou este cadastro, ignore esta mensagem com segurança.<br />
+                &copy; WAR Tático &bull; <a href="{{ .SiteURL }}" style="color:#94a3b8;text-decoration:underline;">Acessar base</a>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
+

@@ -14,6 +14,9 @@
 | [07-estado-atual.md](07-estado-atual.md) | Mapa do código legado e bugs/divergências conhecidos | Diagnóstico |
 | [08-proposta-de-melhorias.md](08-proposta-de-melhorias.md) | Roadmap priorizado de melhorias de código e jogo | Proposta |
 | [09-mapa-3d.md](09-mapa-3d.md) | Especificação do mapa 3D com contornos geográficos reais | **Normativo (proposto)** |
+| [10-supabase-contas.md](10-supabase-contas.md) | Contas, histórico, conquistas e amigos via Supabase | Guia / Arquitetura |
+| [11-deploy-dev-prod-vercel.md](11-deploy-dev-prod-vercel.md) | Passo a passo: bancos DEV/PROD (Supabase Free) e deploy na Vercel | Operação / Deploy |
+| [12-resend-emails-war.md](12-resend-emails-war.md) | Resend (SMTP gratuito) + templates HTML estilizados de WAR | Operação / E-mail |
 | [adr/](adr/) | Registros de decisões de arquitetura | Decisões |
 | [checklist-pr.md](checklist-pr.md) | Definição de Pronto para qualquer mudança | Processo |
 
