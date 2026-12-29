@@ -5,6 +5,7 @@ import {
   type AuthoritySnapshot,
 } from '@/application/session/authority';
 import { ClientSession } from '@/application/session/client-session';
+import { createSupabaseAccountAdapter } from '@/infrastructure/account/supabase-account-adapter';
 import { WebAudioAdapter } from '@/infrastructure/audio/web-audio';
 import { SystemClock } from '@/infrastructure/clock/system-clock';
 import { createHybridHostTransport } from '@/infrastructure/net/hybrid-host-transport';
@@ -34,8 +35,10 @@ function bootstrap(): void {
   const storage = new BrowserStorage();
   const rng = new CryptoRng();
   const audio = new WebAudioAdapter();
+  const account = createSupabaseAccountAdapter(storage);
 
   const controller = new AppController(root, {
+    account,
     audio,
     storage,
     detectWebGL2,

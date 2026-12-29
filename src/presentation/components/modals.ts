@@ -276,6 +276,35 @@ export class ModalManager {
           el('p', { text: '• Reforços: max(3, metade dos territórios) + bônus de continentes.' }),
           el('p', { text: '• Cartas: troca válida = 3 iguais ou 3 diferentes (★ coringa). Obrigatória com 5+.' }),
           el('p', { text: '• Combate: até 3×3 dados; empate favorece a defesa.' })
+        ),
+        el(
+          'div',
+          { className: 'mt-2 rounded-xl bg-[#08121c] border border-slate-700/70 p-3 text-xs space-y-2' },
+          el('p', { className: 'font-bold text-[#edd26f]', text: '⌨️ Atalhos de Teclado:' }),
+          el(
+            'div',
+            { className: 'grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]' },
+            ...([
+              ['Espaço / Enter', 'Avançar fase / encerrar'],
+              ['1 / 2 / 3', 'Reforço: +1 / +5 / Tudo'],
+              ['Z', 'Desfazer último reforço'],
+              ['C', 'Abrir / fechar Cartas'],
+              ['O', 'Abrir / fechar Objetivo'],
+              ['M', 'Ligar / desligar som'],
+              ['V', 'Alternar mapa 3D / 2D'],
+              ['R', 'Resetar câmera'],
+              ['T', 'Abrir e focar Chat'],
+              ['H / ?', 'Regras e Atalhos'],
+              ['Esc', 'Fechar modal / limpar seleção'],
+            ] as const).map(([key, desc]) =>
+              el(
+                'div',
+                { className: 'flex items-center justify-between gap-2 rounded bg-slate-900/80 px-2 py-1 border border-slate-800' },
+                el('kbd', { className: 'font-mono font-bold text-amber-200 shrink-0', text: key }),
+                el('span', { className: 'text-slate-300 truncate', text: desc })
+              )
+            )
+          )
         )
       ),
       el(
@@ -299,6 +328,16 @@ export class ModalManager {
     this.activeModal = 'victory';
     this.modalNeedsEntrance = true;
     this.renderVictory();
+  }
+
+  getActiveModalKind(): 'none' | 'combat' | 'fortify' | 'cards' | 'objective' | 'rules' | 'confirm' | 'victory' {
+    return this.activeModal;
+  }
+
+  closeIfOpen(): boolean {
+    if (this.activeModal === 'none') return false;
+    this.close();
+    return true;
   }
 
   syncState(view: PlayerView, viewer: PlayerPublicView | null, isMyTurn: boolean, stats: MatchStatsMap): void {

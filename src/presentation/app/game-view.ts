@@ -1,9 +1,10 @@
-import type {
-  ChatMessage,
-  PlayerPublicView,
-  PlayerView,
-  PresenceEntry,
-  VisibleEvent,
+import {
+  MAX_CHAT_MESSAGE_LENGTH,
+  type ChatMessage,
+  type PlayerPublicView,
+  type PlayerView,
+  type PresenceEntry,
+  type VisibleEvent,
 } from '@/application/protocol/messages';
 import { CLASSIC_BOARD, CLASSIC_BOARD_INDEX } from '@/domain/board/classic-board';
 import type { ContinentId, TerritoryId } from '@/domain/board/types';
@@ -114,8 +115,10 @@ export class GameView {
   private readonly undoBtn: HTMLButtonElement;
   private readonly nextBtn: HTMLButtonElement;
   private readonly dockPlayerName: HTMLElement;
+  private readonly dockTimerText: HTMLElement;
   private readonly dockStatusText: HTMLElement;
   private readonly dockEdgeBar: HTMLElement;
+  private readonly dockTimerFill: HTMLElement;
 
   private readonly playersList: HTMLElement;
   private readonly tabLogBtn: HTMLButtonElement;
@@ -125,6 +128,7 @@ export class GameView {
   private readonly chatPane: HTMLElement;
   private readonly chatMessages: HTMLElement;
   private readonly chatInput: HTMLInputElement;
+  private readonly chatCountEl: HTMLElement;
 
   private readonly actions: GameViewActions;
   private activeTab: 'log' | 'chat' = 'log';
@@ -134,6 +138,7 @@ export class GameView {
   private phaseOverlayTimer: number | null = null;
   private lastView: PlayerView | null = null;
   private colorblindMode = false;
+  private currentDockColor = '#22d3ee';
 
   constructor(actions: GameViewActions) {
     this.actions = actions;
@@ -161,12 +166,13 @@ export class GameView {
     });
     this.roundEl = el('strong', { className: 'text-white', text: '1' });
     this.activeDot = el('span', { className: 'w-2.5 h-2.5 rounded-full border border-white/60 shrink-0' });
-    this.activeName = el('strong', { className: 'text-white truncate max-w-[130px]' });
+    this.activeName = el('strong', { className: 'text-white truncate max-w-[140px] sm:max-w-[180px]' });
 
     this.objectiveBtn = el('button', {
       type: 'button',
       className:
         'px-2.5 py-1.5 rounded-lg bg-[#c4a259]/15 hover:bg-[#c4a259]/25 border border-[#c4a259]/45 text-[#edd26f] font-semibold transition',
+      title: 'Abrir Objetivo Secreto (O)',
       text: '🎯 Objetivo',
       on: { click: () => actions.onOpenObjective() },
     });
@@ -189,7 +195,7 @@ export class GameView {
       type: 'button',
       className:
         'px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs transition',
-      title: 'Som ligado/desligado',
+      title: 'Som ligado/desligado (M)',
       text: '🔊',
       on: { click: () => actions.onToggleMute() },
     });
@@ -329,7 +335,7 @@ export class GameView {
           type: 'button',
           className:
             'hidden sm:inline-flex px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold transition',
-          title: 'Resetar câmera',
+          title: 'Resetar câmera (R)',
           text: '⌖',
           on: { click: () => actions.onResetCamera() },
         }),
@@ -338,6 +344,7 @@ export class GameView {
           type: 'button',
           className:
             'px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold transition',
+          title: 'Regras e Atalhos (H / ?)',
           text: '?',
           on: { click: () => actions.onOpenRules() },
         }),
@@ -463,7 +470,7 @@ export class GameView {
         type: 'button',
         className:
           'group relative shrink-0 w-[68px] h-14 sm:w-[84px] sm:h-[68px] rounded-md bg-gradient-to-b from-[#232b36] to-[#12171e] hover:from-[#2d3745] hover:to-[#181f28] border-2 border-slate-400/75 hover:border-[#edd26f] flex flex-col items-center justify-center gap-0.5 shadow-[0_2px_0_#334155,0_6px_14px_rgba(0,0,0,0.55)] transition-all duration-200 cursor-pointer',
-        title: 'Abrir suas cartas de território',
+        title: 'Abrir suas cartas de território (C)',
         attrs: { 'aria-label': 'Cartas' },
         on: { click: () => actions.onOpenCards() },
       },
@@ -495,7 +502,7 @@ export class GameView {
       type: 'button',
       className:
         'flex-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 text-[11px] sm:text-xs font-bold transition',
-      title: 'Desfazer último reforço',
+      title: 'Desfazer último reforço (Z)',
       text: '↩',
       on: { click: () => actions.onUndoReinforce() },
     });
@@ -515,6 +522,7 @@ export class GameView {
       type: 'button',
       className:
         'btn-tactical-sheen flex-1 self-stretch px-4 sm:px-5 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-40 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg whitespace-nowrap transition-all',
+      title: 'Avançar fase / encerrar turno (Espaço)',
       text: 'Avançar →',
       on: { click: () => actions.onNextPhase() },
     });
@@ -530,16 +538,26 @@ export class GameView {
     );
 
     this.dockPlayerName = el('span', {
-      className: 'text-[11px] sm:text-xs font-extrabold uppercase tracking-wider truncate',
+      className: 'text-[11px] sm:text-xs font-extrabold uppercase tracking-wider truncate max-w-[180px] sm:max-w-[260px]',
       text: '—',
+    });
+    this.dockTimerText = el('span', {
+      className:
+        'hidden shrink-0 font-mono text-[10px] sm:text-[11px] font-extrabold px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-700 text-slate-100',
+      text: '⏱ 01:00',
     });
     this.dockStatusText = el('span', {
       className: 'text-[11px] sm:text-xs font-bold uppercase tracking-wide text-slate-100 truncate',
       text: 'AGUARDE SUA VEZ',
     });
-    this.dockEdgeBar = el('div', {
-      className: 'h-1 w-full bg-cyan-400 transition-colors duration-300',
+    this.dockTimerFill = el('div', {
+      className: 'h-full w-full bg-cyan-400 transition-[width,background-color] duration-150 ease-linear',
     });
+    this.dockEdgeBar = el(
+      'div',
+      { className: 'relative h-2 w-full bg-slate-900/95 overflow-hidden' },
+      this.dockTimerFill
+    );
 
     const bottomDock = el(
       'div',
@@ -565,9 +583,10 @@ export class GameView {
         'div',
         {
           className:
-            'w-0 min-w-full flex items-center justify-between gap-3 px-2.5 py-1 bg-[#0b0e12]/90 border-t border-white/5',
+            'w-0 min-w-full flex items-center justify-between gap-2.5 px-2.5 py-1 bg-[#0b0e12]/90 border-t border-white/5',
         },
         this.dockPlayerName,
+        this.dockTimerText,
         this.dockStatusText
       ),
       this.dockEdgeBar
@@ -609,44 +628,76 @@ export class GameView {
       this.chatUnreadDot
     );
 
-    this.logList = el('div', { className: 'flex-1 overflow-y-auto space-y-1 text-[11px] pr-1' });
+    this.logList = el('div', {
+      className: 'flex-1 min-w-0 overflow-y-auto overflow-x-hidden space-y-1 text-[11px] pr-1',
+    });
     this.chatMessages = el('div', {
-      className: 'flex-1 overflow-y-auto space-y-1 text-[11px] pr-1 mb-2',
+      className: 'flex-1 min-w-0 overflow-y-auto overflow-x-hidden space-y-1 text-[11px] pr-1 mb-2',
+    });
+    this.chatCountEl = el('span', {
+      className: 'text-[10px] font-mono text-slate-500 text-right leading-none',
+      text: `0/${MAX_CHAT_MESSAGE_LENGTH}`,
     });
     this.chatInput = el('input', {
       type: 'text',
-      maxLength: 120,
+      maxLength: MAX_CHAT_MESSAGE_LENGTH,
       placeholder: 'Mensagem...',
       className:
-        'flex-1 px-2.5 py-1.5 rounded-lg bg-[#08121c] border border-slate-700 text-xs text-white focus:outline-none focus:border-[#c4a259]',
+        'flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#08121c] border border-slate-700 text-xs text-white focus:outline-none focus:border-[#c4a259]',
+      on: {
+        input: () => {
+          const clean = this.chatInput.value.slice(0, MAX_CHAT_MESSAGE_LENGTH);
+          if (this.chatInput.value !== clean) this.chatInput.value = clean;
+          const len = clean.length;
+          this.chatCountEl.textContent = `${len}/${MAX_CHAT_MESSAGE_LENGTH}`;
+          this.chatCountEl.className =
+            len >= MAX_CHAT_MESSAGE_LENGTH
+              ? 'text-[10px] font-mono text-red-400 font-bold text-right leading-none'
+              : len >= 100
+                ? 'text-[10px] font-mono text-amber-300 text-right leading-none'
+                : 'text-[10px] font-mono text-slate-500 text-right leading-none';
+        },
+      },
     });
 
     const chatForm = el(
       'form',
       {
-        className: 'flex gap-1.5 shrink-0',
+        className: 'flex flex-col gap-1 shrink-0 min-w-0',
         on: {
           submit: (e) => {
             e.preventDefault();
-            const text = this.chatInput.value.trim();
+            const text = this.chatInput.value
+              .replace(/\s+/g, ' ')
+              // eslint-disable-next-line no-control-regex
+              .replace(/[\u0000-\u001F\u007F]/g, '')
+              .trim()
+              .slice(0, MAX_CHAT_MESSAGE_LENGTH);
             if (!text) return;
             this.chatInput.value = '';
+            this.chatCountEl.textContent = `0/${MAX_CHAT_MESSAGE_LENGTH}`;
+            this.chatCountEl.className = 'text-[10px] font-mono text-slate-500 text-right leading-none';
             actions.onSendChat(text);
           },
         },
       },
-      this.chatInput,
-      el('button', {
-        type: 'submit',
-        className:
-          'px-3 py-1.5 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] text-slate-950 font-bold text-xs',
-        text: 'Enviar',
-      })
+      el(
+        'div',
+        { className: 'flex gap-1.5 min-w-0' },
+        this.chatInput,
+        el('button', {
+          type: 'submit',
+          className:
+            'shrink-0 px-3 py-1.5 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] text-slate-950 font-bold text-xs',
+          text: 'Enviar',
+        })
+      ),
+      this.chatCountEl
     );
 
     this.chatPane = el(
       'div',
-      { className: 'hidden flex-1 flex flex-col min-h-0' },
+      { className: 'hidden flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden' },
       this.chatMessages,
       chatForm
     );
@@ -696,6 +747,15 @@ export class GameView {
     return this.deployAmount;
   }
 
+  setDeployAmountShortcut(amount: 1 | 5 | 99): void {
+    this.setDeployAmount(amount);
+  }
+
+  focusChatInput(): void {
+    this.switchTab('chat');
+    this.chatInput.focus();
+  }
+
   setRoomCode(code: string | null): void {
     if (code) {
       this.roomBadge.textContent = `SALA: ${code}`;
@@ -739,26 +799,62 @@ export class GameView {
     this.cardsBtn.classList.toggle('hidden', isSpectator);
   }
 
-  updateTurnTimer(remainingSec: number | null): void {
+  updateTurnTimer(remainingSec: number | null, totalSec: number | null = null): void {
     if (remainingSec === null) {
       this.timerBadge.classList.add('hidden');
+      this.dockTimerText.classList.add('hidden');
+      this.dockTimerFill.style.width = '100%';
+      this.dockTimerFill.style.backgroundColor = this.currentDockColor;
+      this.dockTimerFill.style.boxShadow = `0 0 10px ${this.currentDockColor}88`;
+      this.dockTimerFill.classList.remove('animate-pulse');
       return;
     }
     const clamped = Math.max(0, Math.ceil(remainingSec));
     const mins = Math.floor(clamped / 60);
     const secs = clamped % 60;
-    this.timerBadge.textContent = `⏱ ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-    this.timerBadge.className =
-      clamped <= 10
-        ? 'px-2 py-0.5 rounded bg-red-950 border border-red-500 text-red-200 font-mono text-[11px] font-bold animate-pulse'
-        : clamped <= 20
-          ? 'px-2 py-0.5 rounded bg-amber-950 border border-amber-500 text-amber-200 font-mono text-[11px] font-bold'
-          : 'px-2 py-0.5 rounded bg-slate-800 border border-slate-600 text-slate-100 font-mono text-[11px] font-bold';
+    const label = `⏱ ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    const pct =
+      totalSec !== null && totalSec > 0
+        ? Math.max(0, Math.min(100, (remainingSec / totalSec) * 100))
+        : 100;
+
+    this.timerBadge.textContent = label;
+    this.dockTimerText.textContent = label;
+    this.dockTimerFill.style.width = `${pct.toFixed(1)}%`;
+
+    if (clamped <= 10) {
+      this.timerBadge.className =
+        'px-2 py-0.5 rounded bg-red-950 border border-red-500 text-red-200 font-mono text-[11px] font-bold animate-pulse';
+      this.dockTimerText.className =
+        'shrink-0 font-mono text-[10px] sm:text-[11px] font-extrabold px-1.5 py-0.5 rounded bg-red-950 border border-red-500 text-red-200 animate-pulse';
+      this.dockTimerFill.style.backgroundColor = '#ef4444';
+      this.dockTimerFill.style.boxShadow = '0 0 12px rgba(239,68,68,0.85)';
+      this.dockTimerFill.classList.add('animate-pulse');
+    } else if (clamped <= 20) {
+      this.timerBadge.className =
+        'px-2 py-0.5 rounded bg-amber-950 border border-amber-500 text-amber-200 font-mono text-[11px] font-bold';
+      this.dockTimerText.className =
+        'shrink-0 font-mono text-[10px] sm:text-[11px] font-extrabold px-1.5 py-0.5 rounded bg-amber-950 border border-amber-500 text-amber-200';
+      this.dockTimerFill.style.backgroundColor = '#f59e0b';
+      this.dockTimerFill.style.boxShadow = '0 0 10px rgba(245,158,11,0.75)';
+      this.dockTimerFill.classList.remove('animate-pulse');
+    } else {
+      this.timerBadge.className =
+        'px-2 py-0.5 rounded bg-slate-800 border border-slate-600 text-slate-100 font-mono text-[11px] font-bold';
+      this.dockTimerText.className =
+        'shrink-0 font-mono text-[10px] sm:text-[11px] font-extrabold px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-700 text-slate-100';
+      this.dockTimerFill.style.backgroundColor = this.currentDockColor;
+      this.dockTimerFill.style.boxShadow = `0 0 10px ${this.currentDockColor}88`;
+      this.dockTimerFill.classList.remove('animate-pulse');
+    }
   }
 
   resetLogsAndChat(): void {
     clearChildren(this.logList);
     clearChildren(this.chatMessages);
+    this.chatInput.value = '';
+    this.chatCountEl.textContent = `0/${MAX_CHAT_MESSAGE_LENGTH}`;
+    this.chatCountEl.className = 'text-[10px] font-mono text-slate-500 text-right leading-none';
     this.seenChatCount = 0;
     this.chatUnreadDot.classList.add('hidden');
     if (this.phaseOverlayTimer !== null) {
@@ -889,7 +985,7 @@ export class GameView {
   appendLogLine(text: string): void {
     const item = el('div', {
       className:
-        'rounded-lg bg-[#08121c] border border-slate-800/80 px-2.5 py-1.5 text-slate-300 leading-snug',
+        'rounded-lg bg-[#08121c] border border-slate-800/80 px-2.5 py-1.5 text-slate-300 leading-snug break-words [overflow-wrap:anywhere]',
       text,
     });
     this.logList.prepend(item);
@@ -898,7 +994,7 @@ export class GameView {
     }
   }
 
-  // BUG-08 & SEC-02: Incremental chat append with safe textContent + unread dot.
+  // BUG-08 & SEC-02: Incremental chat append with safe textContent + word wrapping + unread dot.
   syncChat(messages: readonly ChatMessage[]): void {
     if (messages.length <= this.seenChatCount) return;
     const newOnes = messages.slice(this.seenChatCount);
@@ -908,9 +1004,12 @@ export class GameView {
       const pal = ARMY_PALETTE[msg.color];
       const row = el(
         'div',
-        { className: 'rounded-lg bg-[#08121c] border border-slate-800/80 px-2.5 py-1.5' },
+        {
+          className:
+            'rounded-lg bg-[#08121c] border border-slate-800/80 px-2.5 py-1.5 break-words [overflow-wrap:anywhere] whitespace-pre-wrap leading-snug',
+        },
         el('strong', { style: { color: pal.emblem }, text: `${msg.fromName}: ` }),
-        el('span', { className: 'text-slate-200', text: msg.text })
+        el('span', { className: 'text-slate-200 break-words [overflow-wrap:anywhere]', text: msg.text })
       );
       this.chatMessages.appendChild(row);
     }
@@ -1009,11 +1108,14 @@ export class GameView {
         : 'tex-wood-bar shrink-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-[#c4a259]/45 transition-colors duration-300';
 
     // Grow Games Helmet Tile & Bottom Edge Strip tinted with active player's color
+    this.currentDockColor = activePal.emblem;
     this.helmetTile.style.borderColor = activePal.emblem;
     this.helmetTile.style.boxShadow = `0 0 14px ${activePal.fill}44, inset 0 0 12px ${activePal.fill}28`;
     this.helmetIconWrap.style.color = activePal.emblem;
-    this.dockEdgeBar.style.backgroundColor = activePal.emblem;
-    this.dockEdgeBar.style.boxShadow = `0 0 12px ${activePal.emblem}99`;
+    if (view.turnDeadlineAt === null) {
+      this.dockTimerFill.style.backgroundColor = activePal.emblem;
+      this.dockTimerFill.style.boxShadow = `0 0 12px ${activePal.emblem}99`;
+    }
     this.dockPlayerName.style.color = activePal.emblem;
     this.dockPlayerName.textContent = active
       ? `${active.name} • ${activePal.empire.toUpperCase()}${isMyTurn ? ' (VOCÊ)' : ''}`

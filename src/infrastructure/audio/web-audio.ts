@@ -214,7 +214,7 @@ export class WebAudioAdapter implements AudioPort {
     if (track === this.desiredTrack) return;
     this.desiredTrack = track;
 
-    if (this.muted) {
+    if (this.muted || track === 'none') {
       this.clearCrossfade();
       this.stopAllMusicImmediately();
       return;
