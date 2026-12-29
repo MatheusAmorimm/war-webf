@@ -57,7 +57,7 @@ function generateSessionToken(rng: RngPort): string {
 
 export class ClientSession {
   private readonly roomCode: string;
-  private readonly playerName: string;
+  private playerName: string;
   private readonly preferredColor: ArmyColor;
   private readonly transport: ClientTransportPort;
   private readonly clock: ClockPort;
@@ -234,6 +234,23 @@ export class ClientSession {
 
   setReady(ready: boolean): void {
     this.send({ type: 'lobby.setReady', ready });
+  }
+
+  updateName(name: string): void {
+    this.playerName = name;
+    this.send({ type: 'lobby.updateName', name });
+  }
+
+  selectColor(color: ArmyColor): void {
+    this.send({ type: 'lobby.selectColor', color });
+  }
+
+  openEmpireSelect(): void {
+    this.send({ type: 'lobby.openEmpireSelect' });
+  }
+
+  backToGathering(): void {
+    this.send({ type: 'lobby.backToGathering' });
   }
 
   updateRules(rules: Partial<GameRules>): void {

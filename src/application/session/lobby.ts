@@ -7,7 +7,7 @@ import {
   type GameRules,
 } from '@/domain/model/rules';
 import type { BotDifficulty } from '@/application/bots/bot-strategy';
-import type { LobbySeatView, LobbyState } from '@/application/protocol/messages';
+import type { LobbySeatView, LobbyStage, LobbyState } from '@/application/protocol/messages';
 
 const MAX_SEATS = 6;
 
@@ -28,6 +28,7 @@ export interface LobbyManagerState {
   readonly roomCode: string;
   readonly rules: GameRules;
   readonly seats: readonly SeatRecord[];
+  readonly stage: LobbyStage;
   readonly started: boolean;
 }
 
@@ -36,6 +37,7 @@ export function createLobbyState(roomCode: string, initialRules?: Partial<GameRu
     roomCode,
     rules: Object.freeze({ ...DEFAULT_GAME_RULES, ...initialRules }),
     seats: [],
+    stage: 'gathering',
     started: false,
   };
 }
@@ -64,6 +66,7 @@ export function toPublicLobbyState(lobby: LobbyManagerState): LobbyState {
     roomCode: lobby.roomCode,
     rules: lobby.rules,
     seats,
+    stage: lobby.stage,
     started: lobby.started,
   };
 }
@@ -87,7 +90,7 @@ export function addHumanSeat(
     name: params.name,
     color,
     kind: 'human',
-    ready: isHost,
+    ready: false,
     connected: true,
     isHost,
     lastSeen: params.now,
@@ -152,5 +155,60 @@ export function updateSeatReady(
     ...lobby,
     seats: lobby.seats.map((s) => (s.id === seatId ? { ...s, ready } : s)),
   };
+}
+
+export function updateSeatName(
+  lobby: LobbyManagerState,
+  seatId: PlayerId,
+  name: string
+): LobbyManagerState {
+  return {
+    ...lobby,
+    seats: lobby.seats.map((s) => (s.id === seatId ? { ...s, name } : s)),
+  };
+}
+
+// Reassigns a human seat's empire color. Fails if another human holds it; swaps with a bot seamlessly.
+export function selectSeatColor(
+  lobby: LobbyManagerState,
+  seatId: PlayerId,
+  color: ArmyColor
+): LobbyManagerState | null {
+  const actor = lobby.seats.find((s) => s.id === seatId);
+  if (!actor) return null;
+  if (actor.color === color) return lobby;
+
+  const holder = lobby.seats.find((s) => s.color === color && s.id !== seatId);
+  if (holder && holder.kind === 'human') {
+    return null;
+  }
+
+  return {
+    ...lobby,
+    seats: lobby.seats.map((s) => {
+      if (s.id === seatId) {
+        return { ...s, color };
+      }
+      if (holder && s.id === holder.id && s.kind === 'bot') {
+        const defaultName = `Bot ${EMPIRE_BY_COLOR[s.color].emperor}`;
+        const nextName = s.name === defaultName ? `Bot ${EMPIRE_BY_COLOR[actor.color].emperor}` : s.name;
+        return { ...s, color: actor.color, name: nextName };
+      }
+      return s;
+    }),
+  };
+}
+
+export function setLobbyStage(lobby: LobbyManagerState, stage: LobbyStage): LobbyManagerState {
+  return {
+    ...lobby,
+    stage,
+    seats: lobby.seats.map((s) => (s.kind === 'human' ? { ...s, ready: false } : s)),
+  };
+}
+
+export function areAllHumansReady(lobby: LobbyManagerState): boolean {
+  const humans = lobby.seats.filter((s) => s.kind === 'human');
+  return humans.length > 0 && humans.every((s) => s.ready);
 }
 

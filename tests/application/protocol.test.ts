@@ -61,6 +61,27 @@ describe('Protocol schemas (SEC-01, SEC-04)', () => {
       payload: { type: 'chat', text: 'oi' },
     };
     expect(parseClientEnvelope(badTypeMismatch).ok).toBe(false);
+
+    // Name length limits & control char sanitization.
+    const longName = wrapEnvelope({ type: 'lobby.updateName', name: 'X'.repeat(17) });
+    expect(parseClientEnvelope(longName).ok).toBe(false);
+
+    const sanitizedName = wrapEnvelope({ type: 'lobby.updateName', name: '  Ana\n\tSilva  ' });
+    const parsedName = parseClientEnvelope(sanitizedName);
+    expect(parsedName.ok).toBe(true);
+    if (parsedName.ok && parsedName.value.type === 'lobby.updateName') {
+      expect(parsedName.value.name).toBe('Ana Silva');
+    }
+
+    const legacyFortifyRule = wrapEnvelope({
+      type: 'lobby.updateRules',
+      rules: { fortifyMode: 'connectedPath' },
+    });
+    expect(parseClientEnvelope(legacyFortifyRule).ok).toBe(false);
+
+    expect(parseClientEnvelope(wrapEnvelope({ type: 'lobby.selectColor', color: 'purple' })).ok).toBe(true);
+    expect(parseClientEnvelope(wrapEnvelope({ type: 'lobby.openEmpireSelect' })).ok).toBe(true);
+    expect(parseClientEnvelope(wrapEnvelope({ type: 'lobby.backToGathering' })).ok).toBe(true);
   });
 
   it('validates server envelopes safely', () => {

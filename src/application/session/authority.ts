@@ -26,10 +26,14 @@ import { parseClientEnvelope, wrapEnvelope } from '@/application/protocol/schema
 import {
   addBotSeat,
   addHumanSeat,
+  areAllHumansReady,
   createLobbyState,
   removeBotSeat,
+  selectSeatColor,
+  setLobbyStage,
   toPublicLobbyState,
   updateSeatConnection,
+  updateSeatName,
   updateSeatReady,
   type LobbyManagerState,
 } from './lobby';
@@ -276,6 +280,61 @@ export class GameAuthority {
         if (this.lobby.started) return;
         this.lobby = updateSeatReady(this.lobby, seatId, msg.ready);
         this.broadcastLobbyState();
+        this.persistAutosave();
+        return;
+
+      case 'lobby.updateName':
+        if (this.lobby.started) return;
+        this.lobby = updateSeatName(this.lobby, seatId, msg.name);
+        this.broadcastLobbyState();
+        this.persistAutosave();
+        return;
+
+      case 'lobby.selectColor': {
+        if (this.lobby.started || this.lobby.stage !== 'empireSelect') return;
+        const updated = selectSeatColor(this.lobby, seatId, msg.color);
+        if (!updated) {
+          this.sendToConn(connId, {
+            type: 'error',
+            code: 'COLOR_TAKEN',
+            message: 'Este império já foi escolhido por outro jogador.',
+          });
+          return;
+        }
+        this.lobby = updated;
+        this.broadcastLobbyState();
+        this.persistAutosave();
+        return;
+      }
+
+      case 'lobby.openEmpireSelect':
+        if (this.lobby.started || !seat.isHost || this.lobby.stage !== 'gathering') return;
+        if (this.lobby.seats.length < this.lobby.rules.minPlayers) {
+          this.sendToConn(connId, {
+            type: 'error',
+            code: 'NOT_ENOUGH_PLAYERS',
+            message: `São necessários pelo menos ${this.lobby.rules.minPlayers} jogadores para avançar.`,
+          });
+          return;
+        }
+        if (!areAllHumansReady(this.lobby)) {
+          this.sendToConn(connId, {
+            type: 'error',
+            code: 'PLAYERS_NOT_READY',
+            message: 'Todos os jogadores precisam confirmar antes de escolher os impérios.',
+          });
+          return;
+        }
+        this.lobby = setLobbyStage(this.lobby, 'empireSelect');
+        this.broadcastLobbyState();
+        this.persistAutosave();
+        return;
+
+      case 'lobby.backToGathering':
+        if (this.lobby.started || !seat.isHost || this.lobby.stage !== 'empireSelect') return;
+        this.lobby = setLobbyStage(this.lobby, 'gathering');
+        this.broadcastLobbyState();
+        this.persistAutosave();
         return;
 
       case 'lobby.updateRules':
@@ -316,6 +375,14 @@ export class GameAuthority {
 
       case 'lobby.start':
         if (this.lobby.started || !seat.isHost) return;
+        if (this.lobby.stage === 'empireSelect' && !areAllHumansReady(this.lobby)) {
+          this.sendToConn(connId, {
+            type: 'error',
+            code: 'PLAYERS_NOT_READY',
+            message: 'Todos os jogadores precisam confirmar seu império antes de iniciar.',
+          });
+          return;
+        }
         this.handleStartGame(connId);
         return;
 
@@ -373,6 +440,9 @@ export class GameAuthority {
       this.connToSeat.set(connId, existing.id);
       this.seatToConn.set(existing.id, connId);
       this.lobby = updateSeatConnection(this.lobby, existing.id, true, this.clock.now());
+      if (!this.lobby.started && existing.name !== msg.name) {
+        this.lobby = updateSeatName(this.lobby, existing.id, msg.name);
+      }
 
       const snapshot = this.gameState
         ? toPlayerView(this.gameState, existing.id, this.turnDeadlineAt)

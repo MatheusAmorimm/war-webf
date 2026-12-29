@@ -5,12 +5,36 @@ import { asCardId, asPlayerId } from '@/domain/model/ids';
 import { ARMY_COLORS, type GameRules } from '@/domain/model/rules';
 import { err, ok, type Result } from '@/shared/result';
 import {
+  MAX_CHAT_MESSAGE_LENGTH,
+  MAX_PLAYER_NAME_LENGTH,
   PROTOCOL_VERSION,
   type ClientCommandIntent,
   type ClientMessage,
   type Envelope,
   type ServerMessage,
 } from './messages';
+
+// Strip ASCII control characters and collapse whitespace so UI layouts cannot break.
+function sanitizeText(raw: string): string {
+  // Collapse whitespace first so \n/\t turn into spaces, then strip remaining control chars.
+  // eslint-disable-next-line no-control-regex
+  return raw.replace(/\s+/g, ' ').replace(/[\u0000-\u001F\u007F]/g, '').trim();
+}
+
+const playerNameSchema = z
+  .string()
+  .transform(sanitizeText)
+  .pipe(z.string().min(1).max(MAX_PLAYER_NAME_LENGTH));
+
+const chatTextSchema = z
+  .string()
+  .transform(sanitizeText)
+  .pipe(z.string().min(1).max(MAX_CHAT_MESSAGE_LENGTH));
+
+const roomCodeSchema = z
+  .string()
+  .transform((s) => s.trim().toUpperCase().replace(/[^A-Z0-9]/g, ''))
+  .pipe(z.string().min(4).max(12));
 
 const TERRITORY_IDS = CLASSIC_BOARD.territories.map((t) => t.id) as [TerritoryId, ...TerritoryId[]];
 
@@ -30,7 +54,7 @@ const partialGameRulesSchema = z
     occupationMax: z.enum(['diceUsed', 'allButOne']).optional(),
     continentBonusRestricted: z.boolean().optional(),
     conquerorTakesCards: z.boolean().optional(),
-    fortifyMode: z.enum(['connectedPath', 'adjacentOnce']).optional(),
+    fortifyMode: z.literal('adjacentOnce').optional(),
     occupiedArmiesCanFortify: z.boolean().optional(),
     allowReinforceUndo: z.boolean().optional(),
     turnTimeLimitSec: z.number().int().min(15).max(600).nullable().optional(),
@@ -81,9 +105,9 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('hello'),
-      roomCode: z.string().trim().toUpperCase().min(4).max(12),
+      roomCode: roomCodeSchema,
       sessionToken: z.string().min(16).max(128),
-      name: z.string().trim().min(1).max(16),
+      name: playerNameSchema,
       preferredColor: armyColorSchema,
       spectate: z.boolean().optional(),
     })
@@ -94,6 +118,20 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
       ready: z.boolean(),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal('lobby.updateName'),
+      name: playerNameSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('lobby.selectColor'),
+      color: armyColorSchema,
+    })
+    .strict(),
+  z.object({ type: z.literal('lobby.openEmpireSelect') }).strict(),
+  z.object({ type: z.literal('lobby.backToGathering') }).strict(),
   z
     .object({
       type: z.literal('lobby.updateRules'),
@@ -123,7 +161,7 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('chat'),
-      text: z.string().trim().min(1).max(120),
+      text: chatTextSchema,
     })
     .strict(),
   z

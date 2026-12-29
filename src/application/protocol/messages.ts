@@ -7,6 +7,11 @@ import type { ArmyColor, GameRules } from '@/domain/model/rules';
 import type { BotDifficulty } from '@/application/bots/bot-strategy';
 
 export const PROTOCOL_VERSION = 1 as const;
+export const MAX_PLAYER_NAME_LENGTH = 16 as const;
+export const MAX_CHAT_MESSAGE_LENGTH = 120 as const;
+export const MAX_ROOM_CODE_LENGTH = 6 as const;
+
+export type LobbyStage = 'gathering' | 'empireSelect';
 
 export interface Envelope<T extends { readonly type: string }> {
   readonly v: typeof PROTOCOL_VERSION;
@@ -59,6 +64,7 @@ export interface LobbyState {
   readonly roomCode: string;
   readonly rules: GameRules;
   readonly seats: readonly LobbySeatView[];
+  readonly stage: LobbyStage;
   readonly started: boolean;
 }
 
@@ -127,6 +133,10 @@ export type ClientMessage =
       readonly spectate?: boolean;
     }
   | { readonly type: 'lobby.setReady'; readonly ready: boolean }
+  | { readonly type: 'lobby.updateName'; readonly name: string }
+  | { readonly type: 'lobby.selectColor'; readonly color: ArmyColor }
+  | { readonly type: 'lobby.openEmpireSelect' }
+  | { readonly type: 'lobby.backToGathering' }
   | { readonly type: 'lobby.updateRules'; readonly rules: Partial<GameRules> }
   | { readonly type: 'lobby.addBot'; readonly difficulty?: BotDifficulty }
   | { readonly type: 'lobby.removeBot'; readonly botId: PlayerId }

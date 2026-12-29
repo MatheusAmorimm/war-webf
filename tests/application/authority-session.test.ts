@@ -55,14 +55,15 @@ describe('GameAuthority & ClientSession integration (M2)', () => {
     expect(lobby.seats[0]?.isHost).toBe(true);
     expect(lobby.seats[0]?.color).not.toBe(lobby.seats[1]?.color);
 
-    // Host configures fortifyMode before starting.
-    host.updateRules({ fortifyMode: 'adjacentOnce' });
-    expect(authority.getPublicLobby().rules.fortifyMode).toBe('adjacentOnce');
+    // Host configures rules before starting.
+    host.updateRules({ victoryMode: 'domination' });
+    expect(authority.getPublicLobby().rules.victoryMode).toBe('domination');
 
     host.startGame();
     const state = authority.getGameState();
     expect(state).not.toBeNull();
     expect(host.getSnapshot().view?.rules.fortifyMode).toBe('adjacentOnce');
+    expect(host.getSnapshot().view?.rules.victoryMode).toBe('domination');
     expect(guest.getSnapshot().view?.version).toBe(0);
 
     // Active player vs. non-active player
@@ -139,6 +140,63 @@ describe('GameAuthority & ClientSession integration (M2)', () => {
     expect(hostReloaded.getSnapshot().seatId).toBe(originalHostSeat);
     expect(hostReloaded.getSnapshot().view?.version).toBe(0);
     restored.dispose();
+  });
+
+  it('supports updating player name in lobby, on reconnect, and 2-stage confirmation -> empire selection', () => {
+    const { network, clock, guestStorage, authority, host, guest } = createSetup(77);
+
+    // Update name in lobby before starting.
+    guest.updateName('Marechal Beto');
+    expect(authority.getPublicLobby().seats[1]?.name).toBe('Marechal Beto');
+    expect(host.getSnapshot().lobby?.seats[1]?.name).toBe('Marechal Beto');
+
+    // Reconnecting in lobby with a new name updates the seat name too.
+    guest.dispose();
+    const guestBack = new ClientSession({
+      roomCode: 'ABC123',
+      playerName: 'Gen Beto',
+      preferredColor: 'red',
+      transport: network.connectClient('conn_guest_2'),
+      clock,
+      storage: guestStorage,
+      rng: new SeededRng(333),
+    });
+    expect(authority.getPublicLobby().seats[1]?.name).toBe('Gen Beto');
+
+    // Cannot advance to empireSelect until all humans confirm.
+    host.openEmpireSelect();
+    expect(authority.getPublicLobby().stage).toBe('gathering');
+    expect(host.getSnapshot().lastError?.code).toBe('PLAYERS_NOT_READY');
+
+    // Both confirm in gathering -> host opens empireSelect (resets ready flags).
+    host.setReady(true);
+    guestBack.setReady(true);
+    host.openEmpireSelect();
+    expect(authority.getPublicLobby().stage).toBe('empireSelect');
+    expect(authority.getPublicLobby().seats.every((s) => !s.ready)).toBe(true);
+
+    // Add a bot (takes orange or first available color), then human claims that color -> bot auto-swaps!
+    host.backToGathering();
+    host.addBot('normal');
+    host.setReady(true);
+    guestBack.setReady(true);
+    host.openEmpireSelect();
+    const botBefore = authority.getPublicLobby().seats.find((s) => s.kind === 'bot')!;
+    const hostColorBefore = authority.getPublicLobby().seats[0]!.color;
+    host.selectColor(botBefore.color);
+    expect(authority.getPublicLobby().seats[0]?.color).toBe(botBefore.color);
+    expect(authority.getPublicLobby().seats.find((s) => s.kind === 'bot')?.color).toBe(hostColorBefore);
+
+    // Human cannot steal another human's chosen empire.
+    const hostColorNow = authority.getPublicLobby().seats[0]!.color;
+    guestBack.selectColor(hostColorNow);
+    expect(guestBack.getSnapshot().lastError?.code).toBe('COLOR_TAKEN');
+
+    // Confirm empires and start.
+    host.setReady(true);
+    guestBack.setReady(true);
+    host.startGame();
+    expect(authority.getGameState()).not.toBeNull();
   });
 
   it('RN-70 / BUG-02: disconnected player turn is played automatically by caretaker bot after grace period', () => {
