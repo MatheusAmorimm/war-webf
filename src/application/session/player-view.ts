@@ -21,6 +21,7 @@ export function toPlayerView(
       color: player.color,
       kind: player.kind,
       alive: player.alive,
+      surrendered: Boolean(player.surrendered),
       eliminatedBy: player.eliminatedBy,
       handCount: player.hand.length,
       hand: canSeeSecrets ? [...player.hand] : null,

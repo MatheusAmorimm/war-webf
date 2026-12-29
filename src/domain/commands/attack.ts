@@ -9,7 +9,7 @@ import {
   computeOccupationBounds,
   resolveDiceRoll,
 } from '@/domain/rules/combat';
-import { getDestroyConversionReason } from '@/domain/rules/objectives';
+import { reassignInvalidDestroyObjectives } from '@/domain/rules/objectives';
 import { getOwnedTerritories } from '@/domain/rules/reinforcement';
 import { isAttackBlockedByRound } from '@/domain/rules/turn-flow';
 import { err, ok } from '@/shared/result';
@@ -114,25 +114,10 @@ function applyConquest(
         transferredCardCount: transferredCards.length,
       });
 
-      // RN-52: Convert any other player's destroy objective targeting the newly eliminated color.
-      const updatedPlayers = players;
-      players = updatedPlayers.map((p) => {
-        const obj = p.objective;
-        if (!obj || p.id === attacker.id) {
-          return p;
-        }
-        const reason = getDestroyConversionReason(obj, p, updatedPlayers);
-        if (reason && obj.type === 'destroy') {
-          events.push({
-            type: 'ObjectiveConverted',
-            playerId: p.id,
-            objectiveId: obj.id,
-            reason,
-          });
-          return { ...p, objective: { ...obj, convertedTo24: true } };
-        }
-        return p;
-      });
+      // RN-52: Reassign any other player's destroy objective targeting the newly eliminated color to an unused objective.
+      const reassigned = reassignInvalidDestroyObjectives(players, attacker.id, rng);
+      players = reassigned.players;
+      events.push(...reassigned.events);
 
       return {
         state: {

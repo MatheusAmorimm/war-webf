@@ -23,7 +23,8 @@ export type RuleViolationCode =
   | 'UNDO_DISABLED'
   | 'INVALID_AMOUNT'
   | 'INVALID_DICE_COUNT'
-  | 'REINFORCEMENTS_REMAINING';
+  | 'REINFORCEMENTS_REMAINING'
+  | 'PLAYER_ALREADY_ELIMINATED';
 
 export interface RuleViolation {
   readonly code: RuleViolationCode;

@@ -65,6 +65,7 @@ export const VIOLATION_LABELS: Readonly<Partial<Record<RuleViolationCode, string
   INVALID_AMOUNT: 'Quantidade inválida.',
   INVALID_DICE_COUNT: 'Quantidade de dados inválida.',
   UNDO_DISABLED: 'Desfazer reforço está desabilitado nesta sala.',
+  PLAYER_ALREADY_ELIMINATED: 'Você já foi eliminado ou se rendeu.',
 });
 
 export const TRANSPORT_ERROR_LABELS: Readonly<Record<string, string>> = Object.freeze({
@@ -122,7 +123,7 @@ export function describeObjective(objective: Objective | null): string {
       if (objective.convertedTo24) {
         return `Objetivo convertido (Império ${entry.empire} — ${entry.emperor} indisponível): conquistar 24 territórios à sua escolha.`;
       }
-      return `Destruir totalmente o Império ${entry.empire} (${entry.emperor} — ${entry.label}) (se for eliminado por outro, conquistar 24 territórios).`;
+      return `Destruir totalmente o Império ${entry.empire} (${entry.emperor} — ${entry.label}) (se for eliminado por outro ou se render, você recebe um novo objetivo exclusivo).`;
     }
   }
 }
@@ -155,8 +156,12 @@ export function formatEventLog(event: VisibleEvent, view: PlayerView): string | 
       return `${playerName(event.playerId)} ocupou ${terrName(event.to)} com ${event.amount} tropa(s).`;
     case 'PlayerEliminated':
       return `${playerName(event.byPlayerId)} eliminou ${playerName(event.eliminatedPlayerId)}!`;
+    case 'PlayerSurrendered':
+      return `🏳️ ${playerName(event.playerId)} se rendeu! Seus territórios agora defendem como guarnição passiva.`;
     case 'ObjectiveConverted':
-      return 'Seu objetivo secreto foi convertido para: conquistar 24 territórios.';
+      return event.newObjectiveId
+        ? '🎯 Seu alvo saiu da disputa! Você recebeu um novo objetivo secreto exclusivo — confira em 🎯 Objetivo.'
+        : 'Seu objetivo secreto foi convertido para: conquistar 24 territórios.';
     case 'ArmiesFortified':
       return `${playerName(event.playerId)} remanejou ${event.amount} tropa(s): ${terrName(event.from)} → ${terrName(event.to)}.`;
     case 'CardDrawn':

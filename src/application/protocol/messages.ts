@@ -47,7 +47,8 @@ export type ClientCommandIntent =
       readonly to: TerritoryId;
       readonly amount: number;
     }
-  | { readonly type: 'EndPhase' };
+  | { readonly type: 'EndPhase' }
+  | { readonly type: 'Surrender' };
 
 export interface LobbySeatView {
   readonly id: PlayerId;
@@ -90,6 +91,7 @@ export interface PlayerPublicView {
   readonly color: ArmyColor;
   readonly kind: 'human' | 'bot';
   readonly alive: boolean;
+  readonly surrendered: boolean;
   readonly eliminatedBy: PlayerId | null;
   readonly handCount: number;
   readonly hand: readonly Card[] | null;

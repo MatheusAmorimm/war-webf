@@ -44,6 +44,7 @@ export interface GameViewActions {
   onChangeSfxVolume(volume: number): void;
   onPreviewSfx(): void;
   onToggleContinentFocus(continentId: ContinentId): void;
+  onSurrender(): void;
   onExitGame(): void;
   onCopyRoomCode(): void;
   onSendChat(text: string): void;
@@ -87,6 +88,7 @@ export class GameView {
   private readonly activeDot: HTMLElement;
   private readonly activeName: HTMLElement;
   private readonly objectiveBtn: HTMLButtonElement;
+  private readonly surrenderBtn: HTMLButtonElement;
   private readonly colorblindBtn: HTMLButtonElement;
   private readonly modeBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
@@ -146,6 +148,7 @@ export class GameView {
   private liveCombatTimer: number | null = null;
   private phaseOverlayTimer: number | null = null;
   private lastView: PlayerView | null = null;
+  private isSpectator = false;
   private colorblindMode = false;
   private currentDockColor = '#22d3ee';
   private lastLegendKey = '';
@@ -189,6 +192,14 @@ export class GameView {
       title: 'Abrir Objetivo Secreto (O)',
       text: '🎯 Objetivo',
       on: { click: () => actions.onOpenObjective() },
+    });
+    this.surrenderBtn = el('button', {
+      type: 'button',
+      className:
+        'px-2.5 py-1.5 rounded-lg bg-amber-950/75 hover:bg-amber-900/85 border border-amber-500/55 text-amber-200 font-semibold transition cursor-pointer',
+      title: 'Render-se da partida atual',
+      text: '🏳️ Render-se',
+      on: { click: () => actions.onSurrender() },
     });
     this.colorblindBtn = el('button', {
       type: 'button',
@@ -362,6 +373,7 @@ export class GameView {
           text: '?',
           on: { click: () => actions.onOpenRules() },
         }),
+        this.surrenderBtn,
         el('button', {
           type: 'button',
           className:
@@ -823,9 +835,13 @@ export class GameView {
   }
 
   setSpectatorMode(isSpectator: boolean): void {
+    this.isSpectator = isSpectator;
     this.spectatorBadge.classList.toggle('hidden', !isSpectator);
     this.objectiveBtn.classList.toggle('hidden', isSpectator);
     this.cardsBtn.classList.toggle('hidden', isSpectator);
+    if (isSpectator) {
+      this.surrenderBtn.classList.add('hidden');
+    }
   }
 
   updateTurnTimer(remainingSec: number | null, totalSec: number | null = null): void {
@@ -1101,7 +1117,7 @@ export class GameView {
 
     this.hoverName.textContent = def.name;
     this.hoverCont.textContent = `${cont.name} (+${cont.bonus})`;
-    this.hoverOwner.textContent = `${this.colorblindMode ? pal.symbol : '●'} ${owner?.name ?? '—'} (${pal.empire}) • ${tState.armies} tropa(s)`;
+    this.hoverOwner.textContent = `${this.colorblindMode ? pal.symbol : '●'} ${owner?.name ?? '—'} (${pal.empire}) • ${tState.armies} tropa(s)${owner?.surrendered ? ' • 🏳️ Guarnição passiva' : ''}`;
     this.hoverOwner.style.color = pal.emblem;
     this.hoverAdj.textContent = `Fronteiras: ${def.neighbors
       .map((n) => CLASSIC_BOARD_INDEX.territoriesById[n].name)
@@ -1128,7 +1144,11 @@ export class GameView {
       ? `${active.name}${active.kind === 'bot' ? ' (IA)' : ''}`
       : '—';
 
-    // Top header phase tint
+    // Top header phase tint & surrender button visibility (RN-57).
+    this.surrenderBtn.classList.toggle(
+      'hidden',
+      this.isSpectator || !viewer?.alive || view.phase === 'gameOver'
+    );
     this.combatActiveBadge.classList.toggle('hidden', !isAttackPhase);
     this.headerEl.className = isAttackPhase
       ? 'tex-wood-bar shrink-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-red-500/70 transition-colors duration-300 shadow-[0_2px_14px_rgba(220,38,38,0.28)]'
@@ -1360,7 +1380,11 @@ export class GameView {
     }
 
     // Bottom status bar (Grow Games "CPU AZUL  AGUARDE SUA VEZ" signature)
-    if (!isMyTurn) {
+    if (!isMyTurn && viewer && !viewer.alive && view.phase !== 'gameOver') {
+      this.dockStatusText.textContent = viewer.surrendered
+        ? 'VOCÊ SE RENDEU (OBSERVANDO)'
+        : 'ELIMINADO (OBSERVANDO)';
+    } else if (!isMyTurn) {
       this.dockStatusText.textContent = 'AGUARDE SUA VEZ';
     } else if (view.pendingOccupation) {
       this.dockStatusText.textContent = 'CONFIRME A OCUPAÇÃO';
@@ -1386,7 +1410,11 @@ export class GameView {
         ? 'pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#09202a]/92 border border-cyan-400/65 px-4 py-1 text-center text-[11px] sm:text-xs font-semibold text-cyan-100 shadow-lg backdrop-blur-sm transition-colors duration-300'
         : 'pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#14120c]/92 border border-[#c4a259]/55 px-4 py-1 text-center text-[11px] sm:text-xs font-semibold text-amber-100 shadow-lg backdrop-blur-sm transition-colors duration-300';
 
-    if (!isMyTurn) {
+    if (!isMyTurn && viewer && !viewer.alive && view.phase !== 'gameOver') {
+      this.bannerEl.textContent = viewer.surrendered
+        ? '🏳️ Você se rendeu — observando o restante da partida.'
+        : '💀 Você foi eliminado — observando o restante da partida.';
+    } else if (!isMyTurn) {
       this.bannerEl.textContent =
         active?.kind === 'bot'
           ? `🤖 ${active.name} está jogando...`
@@ -1472,7 +1500,7 @@ export class GameView {
       return { p, ownedCount: owned.length, totalArmies, isOnline };
     });
     const playersKey = `${view.currentPlayerIndex}|${this.colorblindMode}|${playersRows
-      .map((r) => `${r.p.id}:${r.p.name}:${r.p.alive}:${r.p.handCount}:${r.ownedCount}:${r.totalArmies}:${r.isOnline}`)
+      .map((r) => `${r.p.id}:${r.p.name}:${r.p.alive}:${r.p.surrendered}:${r.p.handCount}:${r.ownedCount}:${r.totalArmies}:${r.isOnline}`)
       .join(',')}`;
     if (playersKey !== this.lastPlayersKey) {
       this.lastPlayersKey = playersKey;
@@ -1487,7 +1515,7 @@ export class GameView {
             {
               className: `flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
                 isCur ? 'bg-[#1a2b3d] border-[#c4a259]/70' : 'bg-[#08121c] border-slate-800'
-              } ${p.alive ? '' : 'opacity-40 line-through'}`,
+              } ${p.alive ? '' : p.surrendered ? 'opacity-60' : 'opacity-40 line-through'}`,
             },
             el(
               'div',
@@ -1501,7 +1529,21 @@ export class GameView {
               el(
                 'div',
                 { className: 'min-w-0' },
-                el('div', { className: 'font-semibold text-white truncate leading-tight', text: p.name }),
+                el(
+                  'div',
+                  { className: 'flex items-center gap-1 min-w-0' },
+                  el('span', {
+                    className: `font-semibold text-white truncate leading-tight ${p.surrendered ? 'line-through' : ''}`,
+                    text: p.name,
+                  }),
+                  p.surrendered
+                    ? el('span', {
+                        className:
+                          'shrink-0 px-1 py-0.5 rounded bg-amber-950/90 border border-amber-500/45 text-[8px] font-bold text-amber-200 leading-none',
+                        text: '🏳️ Rendeu-se',
+                      })
+                    : null
+                ),
                 el('div', {
                   className: 'text-[9px] font-medium truncate leading-tight',
                   style: { color: pal.emblem },

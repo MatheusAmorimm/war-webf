@@ -65,10 +65,17 @@ export type DomainEvent =
       readonly transferredCardCount: number;
     }
   | {
+      readonly type: 'PlayerSurrendered';
+      readonly playerId: PlayerId;
+      readonly playerColor: ArmyColor;
+      readonly discardedCardCount: number;
+    }
+  | {
       readonly type: 'ObjectiveConverted';
       readonly playerId: PlayerId;
       readonly objectiveId: ObjectiveId;
-      readonly reason: 'colorAbsent' | 'selfTarget' | 'eliminatedByOther';
+      readonly newObjectiveId?: ObjectiveId;
+      readonly reason: 'colorAbsent' | 'selfTarget' | 'eliminatedByOther' | 'targetSurrendered';
     }
   | {
       readonly type: 'ArmiesFortified';

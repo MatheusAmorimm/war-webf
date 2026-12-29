@@ -99,7 +99,7 @@ describe('Objectives & Victory (RN-50..RN-56)', () => {
     });
   });
 
-  it('RN-51 / RN-52: converts destroy objective when target is eliminated by another player and checks victory only for active player', () => {
+  it('RN-51 / RN-52: reassigns destroy objective to an unused unique objective when target is eliminated by another player and checks victory only for active player', () => {
     const base = makeThreePlayerState();
     const active = base.players[0]!;
     const target = base.players[1]!;
@@ -161,12 +161,22 @@ describe('Objectives & Victory (RN-50..RN-56)', () => {
     if (!res.ok) return;
 
     const nextWatcher = res.value.state.players.find((p) => p.id === watcher.id)!;
-    expect(nextWatcher.objective?.type).toBe('destroy');
+    expect(nextWatcher.objective?.id).not.toBe(asObjectiveId(`destroy_${target.color}`));
+    expect(nextWatcher.objective?.id).not.toBe(asObjectiveId('terr_24'));
     if (nextWatcher.objective?.type === 'destroy') {
-      expect(nextWatcher.objective.convertedTo24).toBe(true);
+      expect(nextWatcher.objective.convertedTo24).toBe(false);
+      expect(nextWatcher.objective.targetColor).not.toBe(watcher.color);
+      expect(nextWatcher.objective.targetColor).not.toBe(target.color);
     }
-    expect(res.value.events.some((e) => e.type === 'ObjectiveConverted')).toBe(true);
-    // Watcher owns > 24 territories, yet active player won't lose on their own turn (RN-51)!
+
+    const convertedEvent = res.value.events.find((e) => e.type === 'ObjectiveConverted');
+    expect(convertedEvent).toBeDefined();
+    if (convertedEvent?.type === 'ObjectiveConverted') {
+      expect(convertedEvent.newObjectiveId).toBe(nextWatcher.objective?.id);
+      expect(convertedEvent.reason).toBe('eliminatedByOther');
+    }
+
+    // Active player's turn: watcher cannot win on active player's turn (RN-51).
     expect(res.value.state.winner).toBeNull();
   });
 });

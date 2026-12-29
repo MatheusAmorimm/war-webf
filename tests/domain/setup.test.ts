@@ -83,24 +83,32 @@ describe('Game setup (RN-01..RN-05, RN-20)', () => {
     expect(orders.size).toBeGreaterThan(1);
   });
 
-  it('RN-05 / RN-52: deals distinct objectives and auto-converts absent or self destroy objectives', () => {
-    for (let seed = 1; seed <= 40; seed++) {
-      const res = createGame({ players: basePlayers }, new SeededRng(seed));
-      expect(res.ok).toBe(true);
-      if (!res.ok) return;
+  it('RN-05 / RN-52: deals 100% unique objectives across 2..6 players without absent or self destroy targets', () => {
+    const palette = ['blue', 'red', 'green', 'white', 'orange', 'purple'] as const;
+    for (let count = 2; count <= 6; count++) {
+      const players = Array.from({ length: count }, (_, idx) => ({
+        id: asPlayerId(`p${idx + 1}`),
+        name: `Player ${idx + 1}`,
+        color: palette[idx]!,
+        kind: 'human' as const,
+      }));
+      for (let seed = 1; seed <= 40; seed++) {
+        const res = createGame({ players }, new SeededRng(seed * 13 + count));
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
 
-      const { state } = res.value;
-      const objIds = state.players.map((p) => p.objective?.id);
-      expect(new Set(objIds).size).toBe(state.players.length);
+        const { state, events } = res.value;
+        const objIds = state.players.map((p) => p.objective?.id);
+        expect(new Set(objIds).size).toBe(state.players.length);
+        expect(events.some((e) => e.type === 'ObjectiveConverted')).toBe(false);
 
-      for (const player of state.players) {
-        const obj = player.objective;
-        if (obj?.type === 'destroy') {
-          const present = state.players.some((p) => p.color === obj.targetColor);
-          if (!present || obj.targetColor === player.color) {
-            expect(obj.convertedTo24).toBe(true);
-          } else {
+        for (const player of state.players) {
+          const obj = player.objective;
+          expect(obj).not.toBeNull();
+          if (obj?.type === 'destroy') {
             expect(obj.convertedTo24).toBe(false);
+            expect(obj.targetColor).not.toBe(player.color);
+            expect(state.players.some((p) => p.color === obj.targetColor)).toBe(true);
           }
         }
       }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GameAuthority, getAutosaveStorageKey, type AuthoritySnapshot } from '@/application/session/authority';
 import { ClientSession } from '@/application/session/client-session';
 import { CLASSIC_BOARD_INDEX } from '@/domain/board/classic-board';
-import { getOwnedTerritories } from '@/domain/rules/reinforcement';
+import { getAvailableForTerritory, getOwnedTerritories } from '@/domain/rules/reinforcement';
 import { FakeClock } from '@/infrastructure/clock/system-clock';
 import { createLoopbackNetwork } from '@/infrastructure/net/loopback-transport';
 import { SeededRng } from '@/infrastructure/rng/seeded-rng';
@@ -71,7 +71,14 @@ describe('GameAuthority & ClientSession integration (M2)', () => {
     const isHostActive = host.getSnapshot().seatId === activeId;
     const activeClient = isHostActive ? host : guest;
     const otherClient = isHostActive ? guest : host;
-    const activeOwned = getOwnedTerritories(activeId, state!.territories, CLASSIC_BOARD_INDEX)[0]!;
+    const activeOwned =
+      getOwnedTerritories(activeId, state!.territories, CLASSIC_BOARD_INDEX).find(
+        (tid) =>
+          getAvailableForTerritory(
+            state!.reinforcements,
+            CLASSIC_BOARD_INDEX.territoriesById[tid].continent
+          ) > 0
+      )!;
 
     // SEC-01: Non-active client trying to place armies is rejected.
     otherClient.sendCommand({ type: 'PlaceArmies', territoryId: activeOwned, amount: 1 });
@@ -292,6 +299,59 @@ describe('GameAuthority & ClientSession integration (M2)', () => {
     expect(reconnectCalls).toBe(1);
     expect(session.getSnapshot().status).toBe('connecting');
     session.dispose();
+  });
+
+  it('RN-57 / SEC-01: allows non-active guest to surrender online and ends 2-player match immediately', () => {
+    const { authority, host, guest } = createSetup(31);
+    host.startGame();
+
+    const state = authority.getGameState()!;
+    const activeId = state.players[state.currentPlayerIndex]!.id;
+    const isHostActive = host.getSnapshot().seatId === activeId;
+    const nonActive = isHostActive ? guest : host;
+    const active = isHostActive ? host : guest;
+
+    nonActive.sendCommand({ type: 'Surrender' });
+
+    const finalState = authority.getGameState()!;
+    expect(finalState.phase).toBe('gameOver');
+    expect(finalState.winner).toEqual({
+      playerId: active.getSnapshot().seatId,
+      reason: 'lastStanding',
+    });
+    expect(host.getSnapshot().view?.players.some((p) => p.surrendered)).toBe(true);
+    expect(guest.getSnapshot().view?.phase).toBe('gameOver');
+  });
+
+  it('RN-57 / RN-52 / RN-80: keeps reassigned objectives secret per viewer after mid-game surrender', () => {
+    const { network, clock, authority, host, guest } = createSetup(41);
+    const third = new ClientSession({
+      roomCode: 'ABC123',
+      playerName: 'Caio',
+      preferredColor: 'green',
+      transport: network.connectClient('conn_third'),
+      clock,
+      storage: new MemoryStorage(),
+      rng: new SeededRng(300),
+    });
+
+    host.startGame();
+    // Guest surrenders out of turn in a 3-player game.
+    guest.sendCommand({ type: 'Surrender' });
+
+    const state = authority.getGameState()!;
+    expect(state.phase).not.toBe('gameOver');
+    expect(new Set(state.players.map((p) => p.objective?.id)).size).toBe(3);
+
+    // RN-80: Host cannot see Caio's objective and Caio cannot see Host's objective.
+    const hostView = host.getSnapshot().view!;
+    const thirdView = third.getSnapshot().view!;
+    const hostId = host.getSnapshot().seatId!;
+    const thirdId = third.getSnapshot().seatId!;
+    expect(hostView.players.find((p) => p.id === thirdId)?.objective).toBeNull();
+    expect(thirdView.players.find((p) => p.id === hostId)?.objective).toBeNull();
+    expect(hostView.players.find((p) => p.id === hostId)?.objective).not.toBeNull();
+    third.dispose();
   });
 });
 

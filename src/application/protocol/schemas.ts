@@ -99,6 +99,7 @@ export const clientCommandIntentSchema = z.discriminatedUnion('type', [
     })
     .strict(),
   z.object({ type: z.literal('EndPhase') }).strict(),
+  z.object({ type: z.literal('Surrender') }).strict(),
 ]);
 
 export const clientMessageSchema = z.discriminatedUnion('type', [

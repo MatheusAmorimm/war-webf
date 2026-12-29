@@ -43,6 +43,10 @@ export type Command =
   | {
       readonly type: 'EndPhase';
       readonly actorId: PlayerId;
+    }
+  | {
+      readonly type: 'Surrender';
+      readonly actorId: PlayerId;
     };
 
 export interface CommandOutput {

@@ -82,6 +82,24 @@ describe('Protocol schemas (SEC-01, SEC-04)', () => {
     expect(parseClientEnvelope(wrapEnvelope({ type: 'lobby.selectColor', color: 'purple' })).ok).toBe(true);
     expect(parseClientEnvelope(wrapEnvelope({ type: 'lobby.openEmpireSelect' })).ok).toBe(true);
     expect(parseClientEnvelope(wrapEnvelope({ type: 'lobby.backToGathering' })).ok).toBe(true);
+
+    // RN-57 / SEC-01: Surrender command allowed without actorId, rejected with forged actorId.
+    expect(
+      parseClientEnvelope(
+        wrapEnvelope({ type: 'command', seq: 2, command: { type: 'Surrender' } })
+      ).ok
+    ).toBe(true);
+    expect(
+      parseClientEnvelope({
+        v: PROTOCOL_VERSION,
+        type: 'command',
+        payload: {
+          type: 'command',
+          seq: 2,
+          command: { type: 'Surrender', actorId: 'p2' },
+        },
+      }).ok
+    ).toBe(false);
   });
 
   it('validates server envelopes safely', () => {

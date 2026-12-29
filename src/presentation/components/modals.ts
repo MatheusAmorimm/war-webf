@@ -1194,7 +1194,7 @@ export class ModalManager {
               el('span', {
                 className: 'font-bold',
                 style: { color: palette.emblem },
-                text: `● ${p.name}`,
+                text: `● ${p.name}${p.surrendered ? ' (🏳️ Rendeu-se)' : ''}`,
               }),
               el('span', {
                 className: 'text-[11px] text-slate-400',

@@ -96,6 +96,30 @@ describe('pt-BR i18n and MatchStats (M4)', () => {
     expect(formatEventLog(events[1]!, view)).toContain('conquistou Argentina');
     expect(formatEventLog(events[2]!, view)).toContain('recebeu 1 carta');
 
+    expect(
+      formatEventLog(
+        {
+          type: 'PlayerSurrendered',
+          playerId: asPlayerId('p2'),
+          playerColor: 'red',
+          discardedCardCount: 2,
+        },
+        view
+      )
+    ).toContain('se rendeu');
+    expect(
+      formatEventLog(
+        {
+          type: 'ObjectiveConverted',
+          playerId: asPlayerId('p1'),
+          objectiveId: asObjectiveId('destroy_red'),
+          newObjectiveId: asObjectiveId('cont_as_sa'),
+          reason: 'targetSurrendered',
+        },
+        view
+      )
+    ).toContain('novo objetivo secreto exclusivo');
+
     const stats = createEmptyMatchStats();
     accumulateMatchStats(stats, events);
     expect(stats.get(asPlayerId('p1'))).toEqual({

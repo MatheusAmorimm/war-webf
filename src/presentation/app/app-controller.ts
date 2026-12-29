@@ -337,6 +337,7 @@ export class AppController {
         this.deps.audio.play('click');
         this.refreshGameUI();
       },
+      onSurrender: () => this.confirmSurrender(),
       onExitGame: () => this.confirmExit(),
       onCopyRoomCode: () => {
         if (this.room?.roomCode) void this.handleCopyCode(this.room.roomCode);
@@ -1226,6 +1227,32 @@ export class AppController {
           territoryId: event.territoryId,
           color: owner?.color ?? 'blue',
         });
+      } else if (event.type === 'PlayerSurrendered') {
+        const name = view.players.find((p) => p.id === event.playerId)?.name ?? 'Jogador';
+        this.modals.showToast(
+          `🏳️ ${name} se rendeu! Seus territórios agora defendem como guarnição passiva.`,
+          'warn'
+        );
+        this.deps.audio.play('phaseFortify');
+        const viewer = this.getViewerPlayer();
+        const modalKind = this.modals.getActiveModalKind();
+        if (
+          event.playerId === viewer?.id &&
+          !events.some((e) => e.type === 'GameWon') &&
+          (modalKind === 'combat' || modalKind === 'fortify' || modalKind === 'cards')
+        ) {
+          this.modals.syncState(view, viewer, false, this.stats);
+          this.modals.close();
+        }
+      } else if (event.type === 'ObjectiveConverted') {
+        const viewer = this.getViewerPlayer();
+        if (event.playerId === viewer?.id) {
+          this.modals.showToast(
+            '🎯 Seu alvo saiu da disputa! Você recebeu um novo objetivo secreto exclusivo (pressione O).',
+            'info'
+          );
+          this.deps.audio.play('turn');
+        }
       } else if (event.type === 'GameWon') {
         this.deps.audio.setMusicTrack('none');
         this.deps.audio.play('victory');
@@ -1253,7 +1280,12 @@ export class AppController {
     if (room.mode === 'local') {
       const active = view.players[view.currentPlayerIndex];
       if (active?.kind === 'human') return active;
-      return view.players.find((p) => p.kind === 'human') ?? view.players[0] ?? null;
+      return (
+        view.players.find((p) => p.kind === 'human' && p.alive) ??
+        view.players.find((p) => p.kind === 'human') ??
+        view.players[0] ??
+        null
+      );
     }
     const mySeat = room.primarySession.getSnapshot().seatId;
     return view.players.find((p) => p.id === mySeat) ?? null;
@@ -1468,6 +1500,31 @@ export class AppController {
       ok ? 'Link de convite copiado!' : `Compartilhe o link: ${url}`,
       ok ? 'success' : 'info'
     );
+  }
+
+  private confirmSurrender(): void {
+    const view = this.getCurrentView();
+    const viewer = this.getViewerPlayer();
+    const room = this.room;
+    if (
+      !view ||
+      !viewer ||
+      !viewer.alive ||
+      !room ||
+      room.mode === 'online-spectator' ||
+      view.phase === 'gameOver'
+    ) {
+      return;
+    }
+    const msg =
+      `Tem certeza que deseja se render (${viewer.name})? ` +
+      'Você será eliminado imediatamente, suas cartas serão descartadas e seus territórios ficarão no mapa como guarnição passiva (apenas defendem).';
+    this.modals.openConfirm(msg, '🏳️ Confirmar Rendição', () => {
+      this.selectedTerritoryId = null;
+      const session =
+        room.mode === 'local' ? room.getSessionForSeat(viewer.id) : room.primarySession;
+      session.sendCommand({ type: 'Surrender' });
+    });
   }
 
   private confirmExit(): void {

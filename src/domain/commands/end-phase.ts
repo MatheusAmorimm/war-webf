@@ -14,7 +14,7 @@ import { assertNever } from '@/shared/assert';
 import { err, ok } from '@/shared/result';
 import type { CommandResult } from './command';
 
-function startNextTurn(
+export function startNextTurn(
   state: GameState,
   events: DomainEvent[],
   boardIndex: BoardIndex

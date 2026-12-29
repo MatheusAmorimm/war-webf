@@ -33,11 +33,13 @@ de jogadores, os primeiros da ordem recebem 1 território a mais. Cada territór
 `[DIV-02]` o legado sempre começa pelo primeiro jogador da lista.
 
 **RN-05 — Sorteio de objetivos.** No modo Objetivo, cada jogador recebe 1 carta do baralho de objetivos (RN-50),
-sorteada **sem reposição**. O objetivo é **secreto** (RN-80).
+sorteada **sem reposição**. Cartas "Destruir" de cores ausentes na partida são excluídas do sorteio inicial e nenhum
+jogador pode receber a própria cor, garantindo que **todos os jogadores comecem com objetivos 100% distintos**
+(sem repetição de "24 territórios"). O objetivo é **secreto** (RN-80).
 
 **RN-06 — Invariantes permanentes** (devem valer após qualquer comando; testar como propriedade):
 - Todo território tem exatamente 1 dono e **≥ 1 exército** (exceto no instante entre conquista e ocupação, RN-34).
-- Jogador sem territórios está **eliminado** e não joga mais.
+- Jogador sem territórios está **eliminado** e não joga mais. Jogadores que se renderam (RN-57) também estão eliminados e não jogam mais, mas seus territórios restantes permanecem no mapa como guarnição passiva até serem conquistados.
 - Total de cartas no jogo = 44 (baralho + mãos + descarte).
 
 ---
@@ -191,8 +193,11 @@ de movimento e passa para o próximo jogador **vivo** na ordem (RN-04).
 Ao cumprir o objetivo, ele vence **imediatamente** e a partida termina. `[DIV-08]` o legado verifica todos os jogadores.
 
 **RN-52 — Objetivo "Destruir".** Cumprido quando o **próprio jogador** elimina o último território da cor alvo.
-O objetivo **converte-se em "Conquistar 24 territórios"** quando: (a) a cor alvo não está em jogo; (b) a cor alvo é a do
-próprio jogador; (c) o alvo foi eliminado **por outro jogador**. A conversão é registrada no estado (secreta).
+No sorteio inicial (RN-05), cores ausentes e a própria cor são excluídas para nunca repetir objetivos.
+Se, no meio da partida, o alvo for eliminado **por outro jogador** ou **se render** (RN-57), o detentor do objetivo recebe
+imediatamente um **novo objetivo secreto não utilizado** na partida (sorteado entre as cartas livres do baralho RN-50;
+caso não haja nenhum objetivo livre — cenário extremo — converte-se para "Conquistar 24 territórios").
+A substituição é registrada no estado (secreta).
 
 **RN-53 — Objetivos de continentes.** "Na totalidade" = possuir **todos** os territórios do continente no momento da verificação.
 "Mais um terceiro continente" = qualquer outro continente além dos nomeados.
@@ -203,6 +208,19 @@ próprio jogador; (c) o alvo foi eliminado **por outro jogador**. A conversão �
 o evento `PlayerEliminated { by }` é registrado. Se restar um único jogador vivo, ele vence.
 
 **RN-56 — Revelação.** Ao fim da partida, todos os objetivos e mãos são revelados a todos.
+
+**RN-57 — Rendição.** Qualquer jogador humano vivo pode se render (`Surrender`) a qualquer momento da partida em andamento
+(inclusive fora da sua vez), após confirmação explícita na UI:
+1. O jogador é eliminado imediatamente (`alive = false`, `surrendered = true`, `eliminatedBy = null`) e sai da ordem de turnos.
+2. Seus territórios permanecem no mapa como **guarnição passiva**: mantêm cor e exércitos atuais, não recebem reforços,
+   não atacam e não remanejam, mas defendem normalmente (RN-32/RN-33) quando atacados.
+3. Todas as cartas na mão do desistente vão para o **descarte** (preservando RN-06 = 44 cartas).
+4. Qualquer jogador vivo cujo objetivo era "Destruir" a cor do desistente recebe imediatamente um novo objetivo único não
+   utilizado (RN-52, `reason: 'targetSurrendered'`).
+5. Se o desistente estava na vez (ou se a rendição encerrar a partida), qualquer ocupação pendente (`pendingOccupation`) é
+   concluída automaticamente com o mínimo (`min`, preservando RN-06), os marcadores `fortifiedIn` são zerados e a vez passa
+   para o próximo jogador vivo (RN-42).
+6. Se restar apenas 1 jogador vivo, ele vence imediatamente (`reason: 'lastStanding'`, RN-55).
 
 ---
 

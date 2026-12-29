@@ -9,8 +9,7 @@ import type { RngPort } from '@/domain/ports';
 import { createCardDeck } from '@/domain/rules/cards';
 import {
   DOMINATION_OBJECTIVE,
-  createOfficialObjectiveDeck,
-  getDestroyConversionReason,
+  dealUniqueObjectives,
 } from '@/domain/rules/objectives';
 import { calculateReinforcements } from '@/domain/rules/reinforcement';
 import { err, ok, type Result } from '@/shared/result';
@@ -79,41 +78,21 @@ export function createGame(
   const orderedInputs = rng.shuffle(input.players);
   const events: DomainEvent[] = [];
 
-  // RN-05: Shuffle official 14-objective deck without replacement.
-  const objectiveDeck = rng.shuffle(createOfficialObjectiveDeck());
-  const playersWithoutConversions: PlayerState[] = orderedInputs.map((p, idx) => ({
+  // RN-05 / RN-52: Deal unique objectives (excludes absent colors and self-destroy targets).
+  const dealtObjectives =
+    rules.victoryMode === 'domination' ? [] : dealUniqueObjectives(orderedInputs, rng);
+  const players: PlayerState[] = orderedInputs.map((p, idx) => ({
     id: p.id,
     name: p.name,
     color: p.color,
     kind: p.kind,
     alive: true,
+    surrendered: false,
     eliminatedBy: null,
     hand: [],
     objective:
-      rules.victoryMode === 'domination' ? DOMINATION_OBJECTIVE : (objectiveDeck[idx] ?? null),
+      rules.victoryMode === 'domination' ? DOMINATION_OBJECTIVE : (dealtObjectives[idx] ?? null),
   }));
-
-  // RN-52: Immediately convert destroy objectives targeting absent colors or the owner's own color.
-  const players: PlayerState[] = playersWithoutConversions.map((player) => {
-    const obj = player.objective;
-    if (!obj) {
-      return player;
-    }
-    const reason = getDestroyConversionReason(obj, player, playersWithoutConversions);
-    if (reason && obj.type === 'destroy') {
-      events.push({
-        type: 'ObjectiveConverted',
-        playerId: player.id,
-        objectiveId: obj.id,
-        reason,
-      });
-      return {
-        ...player,
-        objective: { ...obj, convertedTo24: true },
-      };
-    }
-    return player;
-  });
 
   // RN-03: Shuffle all 42 territories and deal round-robin with 1 army each.
   const shuffledTerritoryIds = rng.shuffle(boardIndex.board.territories.map((t) => t.id));

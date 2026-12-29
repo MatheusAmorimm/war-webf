@@ -57,6 +57,7 @@ export interface PlayerState {
   readonly color: ArmyColor;
   readonly kind: 'human' | 'bot';
   readonly alive: boolean;
+  readonly surrendered: boolean;
   readonly eliminatedBy: PlayerId | null;
   readonly hand: readonly Card[];
   readonly objective: Objective | null;

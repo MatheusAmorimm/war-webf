@@ -28,11 +28,19 @@ function assertInvariants(state: GameState): void {
     }
   }
 
-  // RN-06: Alive players own >= 1 territory (or game is over / pending occupation doesn't revive).
+  // RN-05 / RN-52: In objective mode, all players always hold unique objectives.
+  if (state.rules.victoryMode === 'objective') {
+    const objIds = state.players.map((p) => p.objective?.id);
+    expect(new Set(objIds).size).toBe(state.players.length);
+  }
+
+  // RN-06 / RN-57: Alive players own >= 1 territory; eliminated non-surrendered own 0; surrendered keep hand empty.
   for (const player of state.players) {
     const ownedCount = getOwnedTerritories(player.id, state.territories, CLASSIC_BOARD_INDEX).length;
     if (player.alive) {
       expect(ownedCount).toBeGreaterThanOrEqual(1);
+    } else if (player.surrendered) {
+      expect(player.hand).toHaveLength(0);
     } else {
       expect(ownedCount).toBe(0);
     }
