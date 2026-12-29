@@ -433,8 +433,12 @@ export class WebAudioAdapter implements AudioPort {
         break;
 
       case 'turn':
-        this.playTone(ctx, 'sine', now, 440, 440, 0.08, 0.12);
-        this.playTone(ctx, 'sine', now + 0.1, 587.33, 587.33, 0.085, 0.22);
+        // Prominent 3-note brass/chime fanfare + kettle drum so players instantly hear their turn.
+        this.playDrumHit(ctx, now, 110, 0.16, 0.22);
+        this.playTone(ctx, 'triangle', now, 587.33, 587.33, 0.18, 0.16);
+        this.playTone(ctx, 'triangle', now + 0.11, 739.99, 739.99, 0.19, 0.18);
+        this.playTone(ctx, 'triangle', now + 0.22, 880.0, 880.0, 0.22, 0.34);
+        this.playTone(ctx, 'sine', now + 0.22, 440.0, 440.0, 0.12, 0.34);
         break;
 
       case 'error':

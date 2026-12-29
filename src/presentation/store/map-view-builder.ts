@@ -4,6 +4,7 @@ import { CLASSIC_BOARD, CLASSIC_BOARD_INDEX } from '@/domain/board/classic-board
 import type { ContinentId, TerritoryId } from '@/domain/board/types';
 import type { PlayerId } from '@/domain/model/ids';
 import { canFortifyRoute, getMovableArmies } from '@/domain/rules/fortify';
+import { getTotalContinentReinforcements } from '@/domain/rules/reinforcement';
 import { isAttackBlockedByRound, isFortifyBlockedByRound } from '@/domain/rules/turn-flow';
 
 export function getValidTargetsForSelection(
@@ -65,6 +66,11 @@ export function buildGameMapViewModel(
     isMyTurn && activeId && selectedId
       ? getValidTargetsForSelection(view, selectedId, activeId)
       : new Set<TerritoryId>();
+  const mustPlaceContinentBonus =
+    isMyTurn &&
+    view.phase === 'reinforce' &&
+    activeId !== null &&
+    getTotalContinentReinforcements(view.reinforcements) > 0;
 
   const territories = {} as Record<TerritoryId, TerritoryVisualState>;
 
@@ -74,17 +80,29 @@ export function buildGameMapViewModel(
     const ownerColor = owner?.color ?? 'blue';
 
     let highlight: TerritoryVisualState['highlight'] = 'none';
-    if (isMyTurn && selectedId === territory.id) {
-      highlight = 'selected';
-    } else if (targets.has(territory.id)) {
-      highlight = view.phase === 'attack' ? 'attackTarget' : 'fortifyTarget';
+    let dimmed = false;
+
+    if (mustPlaceContinentBonus) {
+      const hasBonusForCont = (view.reinforcements.byContinent[territory.continent] ?? 0) > 0;
+      if (tState.ownerId === activeId && hasBonusForCont) {
+        highlight = 'fortifyTarget';
+      } else {
+        dimmed = true;
+      }
+    } else {
+      if (isMyTurn && selectedId === territory.id) {
+        highlight = 'selected';
+      } else if (targets.has(territory.id)) {
+        highlight = view.phase === 'attack' ? 'attackTarget' : 'fortifyTarget';
+      }
+      dimmed = isMyTurn && selectedId !== null && highlight === 'none';
     }
 
     territories[territory.id] = {
       ownerColor,
       armies: tState.armies,
       highlight,
-      dimmed: isMyTurn && selectedId !== null && highlight === 'none',
+      dimmed,
     };
   }
 

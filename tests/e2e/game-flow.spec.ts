@@ -72,10 +72,11 @@ test.describe('WAR Tático E2E flows (Auth → Hub → Lobby → Game)', () => {
     await page.getByTitle('Modo daltônico (símbolos nos exércitos)').click();
     await expect(page.locator('#map-container svg text').first()).toBeVisible();
 
-    // Open and reveal secret objective modal.
+    // Open secret objective modal (immediately revealed per user request).
     await page.getByRole('button', { name: /Objetivo/ }).click();
     await expect(page.getByRole('heading', { name: 'OBJETIVO SECRETO' })).toBeVisible();
-    await page.getByRole('button', { name: 'Revelar Objetivo' }).click();
+    await expect(page.getByRole('button', { name: 'Revelar Objetivo' })).toBeHidden();
+    await expect(page.getByText('CONFIDENCIAL • ORDEM DE COMBATE')).toBeVisible();
     await page.getByRole('button', { name: 'Fechar' }).click();
 
     // Open rules & keyboard shortcuts modal via shortcut (H / Esc).

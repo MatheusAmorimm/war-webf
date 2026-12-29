@@ -10,8 +10,15 @@ import { CLASSIC_BOARD, CLASSIC_BOARD_INDEX } from '@/domain/board/classic-board
 import type { ContinentId, TerritoryId } from '@/domain/board/types';
 import type { Card, GamePhase } from '@/domain/model/entities';
 import type { ArmyColor } from '@/domain/model/rules';
-import { MANDATORY_TRADE_HAND_SIZE, isValidCardSet } from '@/domain/rules/cards';
-import { getTotalReinforcements } from '@/domain/rules/reinforcement';
+import {
+  MANDATORY_TRADE_HAND_SIZE,
+  getUpcomingTradeBonuses,
+  isValidCardSet,
+} from '@/domain/rules/cards';
+import {
+  getTotalContinentReinforcements,
+  getTotalReinforcements,
+} from '@/domain/rules/reinforcement';
 import { FORTIFY_MODE_LABELS, PHASE_TITLES } from '@/presentation/i18n/pt-BR';
 import { ARMY_PALETTE, CONTINENT_BORDER_COLORS } from '@/presentation/map/palette';
 import { clearChildren, el } from '@/presentation/ui/dom';
@@ -91,6 +98,7 @@ export class GameView {
   private readonly sfxValEl: HTMLElement;
   private readonly bannerEl: HTMLElement;
   private readonly liveCombatEl: HTMLElement;
+  private readonly continentBonusCard: HTMLElement;
   private readonly legendEl: HTMLElement;
   private readonly hoverCard: HTMLElement;
   private readonly hoverName: HTMLElement;
@@ -110,6 +118,7 @@ export class GameView {
   private readonly cardsCountEl: HTMLElement;
   private readonly cardsReadyBadge: HTMLElement;
   private readonly poolsBox: HTMLElement;
+  private readonly tradeStripEl: HTMLElement;
   private readonly deployRow: HTMLElement;
   private readonly deployButtons: Record<number, HTMLButtonElement> = {};
   private readonly undoBtn: HTMLButtonElement;
@@ -139,6 +148,11 @@ export class GameView {
   private lastView: PlayerView | null = null;
   private colorblindMode = false;
   private currentDockColor = '#22d3ee';
+  private lastLegendKey = '';
+  private lastPlayersKey = '';
+  private lastPoolsKey = '';
+  private lastBonusCardKey = '';
+  private lastTradesKey = '';
 
   constructor(actions: GameViewActions) {
     this.actions = actions;
@@ -375,10 +389,15 @@ export class GameView {
         'hidden pointer-events-none absolute top-11 left-1/2 -translate-x-1/2 z-30 rounded-xl bg-[#130d0c]/95 border border-red-500/60 px-4 py-1.5 text-xs text-slate-100 shadow-2xl backdrop-blur-sm',
     });
 
-    // Interactive continent spotlight card (click a continent to blur the rest of the world).
+    this.continentBonusCard = el('div', {
+      className:
+        'hidden pointer-events-none absolute top-11 left-1/2 -translate-x-1/2 z-30 max-w-[92%] w-[460px] rounded-2xl border-2 border-[#edd26f] bg-[#141008]/95 px-5 py-3.5 shadow-[0_16px_48px_rgba(0,0,0,0.88)] backdrop-blur-md text-center space-y-2',
+    });
+
+    // Interactive continent spotlight buttons anchored in the bottom-left corner (click to blur the rest of the world).
     this.legendEl = el('div', {
       className:
-        'tex-gunmetal hidden md:flex pointer-events-auto absolute top-2.5 left-2.5 z-30 flex-col gap-1 rounded-xl border border-[#c4a259]/45 px-2.5 py-2 text-[10px] text-slate-100 backdrop-blur-sm shadow-xl',
+        'tex-gunmetal hidden md:flex pointer-events-auto absolute bottom-3 left-3 z-30 max-w-[205px] w-full flex-col gap-1 rounded-xl border border-[#c4a259]/45 px-2.5 py-2 text-[10px] text-slate-100 backdrop-blur-sm shadow-xl',
     });
 
     this.hoverName = el('div', { className: 'text-sm font-bold text-[#edd26f]' });
@@ -517,6 +536,9 @@ export class GameView {
     );
 
     this.poolsBox = el('div', { className: 'flex flex-wrap items-center gap-1 text-[10px]' });
+    this.tradeStripEl = el('div', {
+      className: 'flex flex-wrap items-center gap-1 text-[9px] text-slate-300',
+    });
 
     this.nextBtn = el('button', {
       type: 'button',
@@ -533,7 +555,13 @@ export class GameView {
         className:
           'flex-1 flex items-stretch gap-1.5 sm:gap-2 pl-2 border-l border-slate-700/70 min-w-0',
       },
-      el('div', { className: 'flex flex-col justify-between gap-1 shrink-0' }, this.poolsBox, this.deployRow),
+      el(
+        'div',
+        { className: 'flex flex-col justify-between gap-1 shrink-0' },
+        this.poolsBox,
+        this.tradeStripEl,
+        this.deployRow
+      ),
       this.nextBtn
     );
 
@@ -598,6 +626,7 @@ export class GameView {
       this.mapContainer,
       this.bannerEl,
       this.liveCombatEl,
+      this.continentBonusCard,
       this.legendEl,
       this.hoverCard,
       bottomDock
@@ -1124,6 +1153,7 @@ export class GameView {
     // Grow Games Tactical Phase Tiles + Slanted Progress Bars
     const phaseOrder: readonly ActivePhaseKey[] = ['reinforce', 'attack', 'fortify'];
     const currentPhaseIdx = phaseOrder.indexOf(view.phase === 'gameOver' ? 'fortify' : view.phase);
+    const totalContinentBonus = getTotalContinentReinforcements(view.reinforcements);
     const totalReinf = getTotalReinforcements(view.reinforcements);
 
     phaseOrder.forEach((ph, idx) => {
@@ -1182,51 +1212,130 @@ export class GameView {
         ? 'group relative shrink-0 w-[68px] h-14 sm:w-[84px] sm:h-[68px] rounded-md bg-gradient-to-b from-[#253142] to-[#141a23] hover:from-[#304056] hover:to-[#19222e] border-2 border-[#c4a259]/85 hover:border-[#edd26f] flex flex-col items-center justify-center gap-0.5 shadow-[0_2px_0_#5b451f,0_6px_14px_rgba(0,0,0,0.6)] transition-all duration-200 cursor-pointer'
         : 'group relative shrink-0 w-[68px] h-14 sm:w-[84px] sm:h-[68px] rounded-md bg-gradient-to-b from-[#232b36] to-[#12171e] hover:from-[#2d3745] hover:to-[#181f28] border-2 border-slate-400/75 hover:border-[#edd26f] flex flex-col items-center justify-center gap-0.5 shadow-[0_2px_0_#334155,0_6px_14px_rgba(0,0,0,0.55)] transition-all duration-200 cursor-pointer';
 
-    // Reinforcement pools & fortify mode badge inside the horizontal dock
-    clearChildren(this.poolsBox);
-    if (view.phase === 'reinforce') {
-      this.poolsBox.append(
+    // Large high-visibility Continent Bonus popup card (must be placed FIRST before free troops unlock).
+    const bonusEntries = (
+      Object.entries(view.reinforcements.byContinent) as [ContinentId, number | undefined][]
+    ).filter(([, amt]) => (amt ?? 0) > 0);
+    const showBonusCard =
+      isMyTurn && view.phase === 'reinforce' && totalContinentBonus > 0 && bonusEntries.length > 0;
+    const bonusCardKey = showBonusCard
+      ? `${view.reinforcements.free}|${bonusEntries.map(([c, a]) => `${c}:${a}`).join(',')}`
+      : 'hidden';
+    if (bonusCardKey !== this.lastBonusCardKey) {
+      this.lastBonusCardKey = bonusCardKey;
+      if (!showBonusCard) {
+        this.continentBonusCard.classList.add('hidden');
+        clearChildren(this.continentBonusCard);
+      } else {
+        clearChildren(this.continentBonusCard);
+        this.continentBonusCard.append(
+          el('div', {
+            className:
+              'text-xs sm:text-sm font-black uppercase tracking-[0.14em] text-[#edd26f]',
+            text: `★ Bônus de Continente (+${totalContinentBonus}) — Posicione Primeiro`,
+          }),
+          el(
+            'div',
+            { className: 'flex flex-wrap items-center justify-center gap-2' },
+            ...bonusEntries.map(([cid, amt]) =>
+              el('span', {
+                className:
+                  'px-3 py-1 rounded-full bg-slate-900 border-2 text-xs sm:text-sm font-extrabold text-white shadow',
+                style: { borderColor: CONTINENT_BORDER_COLORS[cid] },
+                text: `${CLASSIC_BOARD_INDEX.continentsById[cid].name}: +${amt}`,
+              })
+            )
+          ),
+          el('div', {
+            className: 'text-[11px] text-amber-100/90 font-medium',
+            text:
+              view.reinforcements.free > 0
+                ? `Suas +${view.reinforcements.free} tropa(s) livre(s) serão liberadas logo após alocar os bônus.`
+                : 'Aloque nos territórios destacados no mapa.',
+          })
+        );
+        this.continentBonusCard.classList.remove('hidden');
+      }
+    }
+
+    // Live upcoming 5 card trade bonuses (updates automatically after every trade).
+    const tradesKey = String(view.tradeCount);
+    if (tradesKey !== this.lastTradesKey) {
+      this.lastTradesKey = tradesKey;
+      const upcoming = getUpcomingTradeBonuses(view.tradeCount, 5);
+      clearChildren(this.tradeStripEl);
+      this.tradeStripEl.append(
         el('span', {
-          className: 'px-2 py-0.5 rounded-full bg-[#c4a259] text-slate-950 font-extrabold',
-          text: `Livre: +${view.reinforcements.free}`,
-        })
+          className: 'font-bold uppercase tracking-wider text-slate-400 mr-0.5',
+          text: 'Trocas:',
+        }),
+        ...upcoming.map((val, idx) =>
+          el('span', {
+            className:
+              idx === 0
+                ? 'px-1.5 py-0.5 rounded bg-[#c4a259] text-slate-950 font-black font-mono'
+                : 'px-1.5 py-0.5 rounded bg-slate-900/85 border border-slate-700/80 text-slate-300 font-mono font-semibold',
+            text: `+${val}`,
+          })
+        )
       );
-      for (const [cid, amt] of Object.entries(view.reinforcements.byContinent) as [
-        ContinentId,
-        number | undefined,
-      ][]) {
-        if (!amt) continue;
+    }
+
+    // Reinforcement pools & fortify mode badge inside the horizontal dock (memoized).
+    const poolsKey = `${view.phase}|${view.reinforcements.free}|${bonusEntries.map(([c, a]) => `${c}:${a}`).join(',')}|${view.rules.fortifyMode}`;
+    if (poolsKey !== this.lastPoolsKey) {
+      this.lastPoolsKey = poolsKey;
+      clearChildren(this.poolsBox);
+      if (view.phase === 'reinforce') {
+        const freeLocked = totalContinentBonus > 0;
         this.poolsBox.append(
           el('span', {
-            className: 'px-2 py-0.5 rounded-full bg-slate-800 border font-bold text-white',
-            style: { borderColor: CONTINENT_BORDER_COLORS[cid] },
-            text: `${CLASSIC_BOARD_INDEX.continentsById[cid].name}: +${amt}`,
+            className: freeLocked
+              ? 'px-2 py-0.5 rounded-full bg-slate-800 border border-slate-600 text-slate-300 font-semibold'
+              : 'px-2 py-0.5 rounded-full bg-[#c4a259] text-slate-950 font-extrabold',
+            text: freeLocked
+              ? `🔒 Livre: +${view.reinforcements.free} (aguardando bônus)`
+              : `Livre: +${view.reinforcements.free}`,
+          })
+        );
+        for (const [cid, amt] of bonusEntries) {
+          this.poolsBox.append(
+            el('span', {
+              className: 'px-2 py-0.5 rounded-full bg-slate-800 border-2 font-extrabold text-white',
+              style: { borderColor: CONTINENT_BORDER_COLORS[cid] },
+              text: `${CLASSIC_BOARD_INDEX.continentsById[cid].name}: +${amt}`,
+            })
+          );
+        }
+      } else if (view.phase === 'fortify') {
+        this.poolsBox.append(
+          el('span', {
+            className:
+              'px-2 py-0.5 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-200 font-semibold',
+            text: FORTIFY_MODE_LABELS[view.rules.fortifyMode],
           })
         );
       }
-    } else if (view.phase === 'fortify') {
-      this.poolsBox.append(
-        el('span', {
-          className:
-            'px-2 py-0.5 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-200 font-semibold',
-          text: FORTIFY_MODE_LABELS[view.rules.fortifyMode],
-        })
-      );
     }
 
     this.deployRow.classList.toggle('hidden', !(view.phase === 'reinforce' && isMyTurn));
     this.undoBtn.disabled = !view.rules.allowReinforceUndo || view.reinforceHistory.length === 0;
 
-    // Horizontal Action CTA Button
+    // Horizontal Action CTA Button (never show "Troque 3 cartas!" to other players).
     if (view.phase === 'reinforce') {
-      const mustTrade = (active?.hand?.length ?? active?.handCount ?? 0) >= MANDATORY_TRADE_HAND_SIZE;
-      this.nextBtn.textContent = mustTrade
-        ? 'Troque 3 cartas!'
-        : totalReinf > 0
-          ? `Aloque +${totalReinf}`
-          : view.round === 1 && view.rules.firstRoundNoAttack
-            ? 'Encerrar Turno ✓'
-            : 'Ataque ⚔️ →';
+      const mustTrade =
+        isMyTurn && (active?.hand?.length ?? active?.handCount ?? 0) >= MANDATORY_TRADE_HAND_SIZE;
+      this.nextBtn.textContent = !isMyTurn
+        ? 'Aguarde sua vez'
+        : mustTrade
+          ? 'Troque 3 cartas!'
+          : totalContinentBonus > 0
+            ? `Aloque Bônus +${totalContinentBonus}`
+            : totalReinf > 0
+              ? `Aloque +${totalReinf}`
+              : view.round === 1 && view.rules.firstRoundNoAttack
+                ? 'Encerrar Turno ✓'
+                : 'Ataque ⚔️ →';
       this.nextBtn.className =
         'btn-tactical-sheen flex-1 self-stretch px-4 sm:px-5 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-35 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg whitespace-nowrap transition-all';
       this.nextBtn.disabled = !isMyTurn || mustTrade || totalReinf > 0;
@@ -1299,101 +1408,121 @@ export class GameView {
         : 'Selecione um território seu para remanejar tropas, ou encerre o turno.';
     }
 
-    // Interactive continent buffs spotlight buttons (click to blur the rest of the map).
-    clearChildren(this.legendEl);
-    this.legendEl.append(
-      el('div', {
-        className:
-          'text-[9px] font-black uppercase tracking-[0.14em] text-[#edd26f] pb-0.5 border-b border-slate-700/70',
-        text: focusedContinentId ? 'Continentes (clique p/ sair)' : 'Continentes • focar',
-      })
-    );
-    for (const cont of CLASSIC_BOARD.continents) {
+    // Interactive continent buffs spotlight buttons (memoized to prevent unnecessary DOM churn).
+    const contOwnedCounts = CLASSIC_BOARD.continents.map((cont) => {
       const members = CLASSIC_BOARD_INDEX.territoriesByContinent[cont.id];
       const owned = viewer
         ? members.filter((id) => view.territories[id].ownerId === viewer.id).length
         : 0;
-      const complete = owned === members.length;
-      const isFocused = focusedContinentId === cont.id;
-      const btn = el(
-        'button',
-        {
-          type: 'button',
-          className: `w-full flex items-center justify-between gap-2 px-2 py-1 rounded-lg border text-left transition cursor-pointer ${
-            isFocused
-              ? 'bg-[#1f3448] border-[#edd26f] ring-1 ring-[#edd26f]/80 text-white shadow'
-              : 'bg-[#081523]/70 hover:bg-[#11263b] border-slate-700/70 hover:border-slate-500 text-slate-200'
-          } ${complete ? 'font-bold text-white' : ''}`,
-          on: { click: () => this.actions.onToggleContinentFocus(cont.id) },
-        },
-        el(
-          'span',
-          { className: 'inline-flex items-center gap-1.5 min-w-0' },
-          el('span', {
-            className: 'w-2.5 h-2.5 rounded-full shrink-0 border border-black/45',
-            style: { backgroundColor: CONTINENT_BORDER_COLORS[cont.id] },
-          }),
-          el('span', { className: 'truncate', text: cont.name })
-        ),
-        el('span', {
-          className: 'shrink-0 font-mono text-[10px] text-amber-200 font-bold',
-          text: `${viewer ? `${owned}/${members.length} ` : ''}+${cont.bonus}${isFocused ? ' ✕' : ''}`,
+      return `${cont.id}:${owned}`;
+    });
+    const legendKey = `${viewer?.id ?? 'none'}|${focusedContinentId ?? 'none'}|${contOwnedCounts.join(',')}`;
+    if (legendKey !== this.lastLegendKey) {
+      this.lastLegendKey = legendKey;
+      clearChildren(this.legendEl);
+      this.legendEl.append(
+        el('div', {
+          className:
+            'text-[9px] font-black uppercase tracking-[0.14em] text-[#edd26f] pb-0.5 border-b border-slate-700/70',
+          text: focusedContinentId ? 'Continentes (clique p/ sair)' : 'Continentes • focar',
         })
       );
-      this.legendEl.appendChild(btn);
+      for (const cont of CLASSIC_BOARD.continents) {
+        const members = CLASSIC_BOARD_INDEX.territoriesByContinent[cont.id];
+        const owned = viewer
+          ? members.filter((id) => view.territories[id].ownerId === viewer.id).length
+          : 0;
+        const complete = owned === members.length;
+        const isFocused = focusedContinentId === cont.id;
+        const btn = el(
+          'button',
+          {
+            type: 'button',
+            className: `w-full flex items-center justify-between gap-2 px-2 py-1 rounded-lg border text-left transition cursor-pointer ${
+              isFocused
+                ? 'bg-[#1f3448] border-[#edd26f] ring-1 ring-[#edd26f]/80 text-white shadow'
+                : 'bg-[#081523]/70 hover:bg-[#11263b] border-slate-700/70 hover:border-slate-500 text-slate-200'
+            } ${complete ? 'font-bold text-white' : ''}`,
+            on: { click: () => this.actions.onToggleContinentFocus(cont.id) },
+          },
+          el(
+            'span',
+            { className: 'inline-flex items-center gap-1.5 min-w-0' },
+            el('span', {
+              className: 'w-2.5 h-2.5 rounded-full shrink-0 border border-black/45',
+              style: { backgroundColor: CONTINENT_BORDER_COLORS[cont.id] },
+            }),
+            el('span', { className: 'truncate', text: cont.name })
+          ),
+          el('span', {
+            className: 'shrink-0 font-mono text-[10px] text-amber-200 font-bold',
+            text: `${viewer ? `${owned}/${members.length} ` : ''}+${cont.bonus}${isFocused ? ' ✕' : ''}`,
+          })
+        );
+        this.legendEl.appendChild(btn);
+      }
     }
 
-    // Players list
-    clearChildren(this.playersList);
-    view.players.forEach((p, idx) => {
-      const pal = ARMY_PALETTE[p.color];
+    // Players list (memoized so hover/selection ticks never flicker the sidebar).
+    const playersRows = view.players.map((p) => {
       const owned = Object.values(view.territories).filter((t) => t.ownerId === p.id);
       const totalArmies = owned.reduce((s, t) => s + t.armies, 0);
       const pres = presence.find((x) => x.seatId === p.id);
       const isOnline = p.kind === 'bot' || (pres?.connected ?? true);
-      const isCur = idx === view.currentPlayerIndex;
+      return { p, ownedCount: owned.length, totalArmies, isOnline };
+    });
+    const playersKey = `${view.currentPlayerIndex}|${this.colorblindMode}|${playersRows
+      .map((r) => `${r.p.id}:${r.p.name}:${r.p.alive}:${r.p.handCount}:${r.ownedCount}:${r.totalArmies}:${r.isOnline}`)
+      .join(',')}`;
+    if (playersKey !== this.lastPlayersKey) {
+      this.lastPlayersKey = playersKey;
+      clearChildren(this.playersList);
+      playersRows.forEach(({ p, ownedCount, totalArmies, isOnline }, idx) => {
+        const pal = ARMY_PALETTE[p.color];
+        const isCur = idx === view.currentPlayerIndex;
 
-      this.playersList.appendChild(
-        el(
-          'div',
-          {
-            className: `flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
-              isCur ? 'bg-[#1a2b3d] border-[#c4a259]/70' : 'bg-[#08121c] border-slate-800'
-            } ${p.alive ? '' : 'opacity-40 line-through'}`,
-          },
+        this.playersList.appendChild(
           el(
             'div',
-            { className: 'flex items-center gap-2 min-w-0' },
-            el('span', {
-              className:
-                'w-4 h-4 rounded-full border border-white/40 shrink-0 flex items-center justify-center text-[9px] font-bold',
-              style: { backgroundColor: pal.fill, color: pal.text },
-              text: this.colorblindMode ? pal.symbol : '',
-            }),
+            {
+              className: `flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
+                isCur ? 'bg-[#1a2b3d] border-[#c4a259]/70' : 'bg-[#08121c] border-slate-800'
+              } ${p.alive ? '' : 'opacity-40 line-through'}`,
+            },
             el(
               'div',
-              { className: 'min-w-0' },
-              el('div', { className: 'font-semibold text-white truncate leading-tight', text: p.name }),
-              el('div', {
-                className: 'text-[9px] font-medium truncate leading-tight',
-                style: { color: pal.emblem },
-                text: `Império ${pal.empire} • ${pal.emperor}`,
-              })
+              { className: 'flex items-center gap-2 min-w-0' },
+              el('span', {
+                className:
+                  'w-4 h-4 rounded-full border border-white/40 shrink-0 flex items-center justify-center text-[9px] font-bold',
+                style: { backgroundColor: pal.fill, color: pal.text },
+                text: this.colorblindMode ? pal.symbol : '',
+              }),
+              el(
+                'div',
+                { className: 'min-w-0' },
+                el('div', { className: 'font-semibold text-white truncate leading-tight', text: p.name }),
+                el('div', {
+                  className: 'text-[9px] font-medium truncate leading-tight',
+                  style: { color: pal.emblem },
+                  text: `Império ${pal.empire} • ${pal.emperor}`,
+                })
+              ),
+              !isOnline
+                ? el('span', { className: 'text-[10px] text-amber-400', title: 'Desconectado', text: '○' })
+                : null
             ),
-            !isOnline
-              ? el('span', { className: 'text-[10px] text-amber-400', title: 'Desconectado', text: '○' })
-              : null
-          ),
-          el(
-            'div',
-            { className: 'flex items-center gap-2 text-[11px] text-slate-300 shrink-0' },
-            el('span', { title: 'Territórios', text: `🗺${owned.length}` }),
-            el('span', { title: 'Tropas', text: `⚔${totalArmies}` }),
-            el('span', { title: 'Cartas', text: `🃏${p.handCount}` })
+            el(
+              'div',
+              { className: 'flex items-center gap-2 text-[11px] text-slate-300 shrink-0' },
+              el('span', { title: 'Territórios', text: `🗺${ownedCount}` }),
+              el('span', { title: 'Tropas', text: `⚔${totalArmies}` }),
+              el('span', { title: 'Cartas', text: `🃏${p.handCount}` })
+            )
           )
-        )
-      );
-    });
+        );
+      });
+    }
   }
 
   private setDeployAmount(amt: number): void {

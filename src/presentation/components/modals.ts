@@ -2,7 +2,7 @@ import type { ClientCommandIntent, PlayerPublicView, PlayerView, VisibleEvent } 
 import { CLASSIC_BOARD_INDEX } from '@/domain/board/classic-board';
 import type { TerritoryId } from '@/domain/board/types';
 import type { CardId } from '@/domain/model/ids';
-import { getNextTradeBonus, isValidCardSet } from '@/domain/rules/cards';
+import { getNextTradeBonus, getUpcomingTradeBonuses, isValidCardSet } from '@/domain/rules/cards';
 import { getMovableArmies } from '@/domain/rules/fortify';
 import {
   CARD_SHAPE_ICONS,
@@ -30,6 +30,7 @@ export interface ModalActions {
   onCloseCombat(): void;
   onExitToLobby(): void;
   onCloseInitialObjective?(): void;
+  onFortifySubmitted?(): void;
 }
 
 export class ModalManager {
@@ -56,6 +57,7 @@ export class ModalManager {
   private lastViewer: PlayerPublicView | null = null;
   private lastIsMyTurn = false;
   private lastStats: MatchStatsMap = new Map();
+  private lastModalSyncKey = '';
 
   constructor(host: HTMLElement, actions: ModalActions) {
     this.actions = actions;
@@ -267,15 +269,15 @@ export class ModalManager {
         this.ruleRow('1ª rodada sem remanejar', r.firstRoundNoFortify ? 'Sim' : 'Não'),
         this.ruleRow('Ocupação máxima', OCCUPATION_MAX_LABELS[r.occupationMax]),
         this.ruleRow('Bônus de continente restrito', r.continentBonusRestricted ? 'Sim (oficial)' : 'Não (livre)'),
-        this.ruleRow('Herda cartas do eliminado', r.conquerorTakesCards ? 'Sim' : 'Não (descarte)'),
+        this.ruleRow('Herda cartas do eliminado', r.conquerorTakesCards ? 'Sim (1 carta)' : 'Não (descarte)'),
         this.ruleRow('Tropas ocupadas remanejam', r.occupiedArmiesCanFortify ? 'Sim' : 'Não'),
         el(
           'div',
           { className: 'mt-3 rounded-xl bg-[#08121c] border border-slate-700/70 p-3 text-xs space-y-1' },
           el('p', { className: 'font-bold text-[#edd26f]', text: 'Resumo rápido:' }),
-          el('p', { text: '• Reforços: max(3, metade dos territórios) + bônus de continentes.' }),
+          el('p', { text: '• Reforços: bônus de continentes (obrigatório primeiro) + max(3, metade dos territórios).' }),
           el('p', { text: '• Cartas: troca válida = 3 iguais ou 3 diferentes (★ coringa). Obrigatória com 5+.' }),
-          el('p', { text: '• Combate: até 3×3 dados; empate favorece a defesa.' })
+          el('p', { text: '• Combate: defesa rola até a mesma qtd. de dados do ataque (1×1, 2×2, 3×3); empate favorece a defesa.' })
         ),
         el(
           'div',
@@ -360,6 +362,10 @@ export class ModalManager {
       this.combatCtx = { from: view.pendingOccupation.from, to: view.pendingOccupation.to };
       this.activeModal = 'combat';
     }
+
+    const syncKey = `${view.version}|${isMyTurn}|${view.tradeCount}|${viewer?.hand?.map((c) => c.id).join(',') ?? ''}|${view.pendingOccupation ? `${view.pendingOccupation.from}:${view.pendingOccupation.to}` : 'none'}`;
+    if (syncKey === this.lastModalSyncKey) return;
+    this.lastModalSyncKey = syncKey;
 
     if (this.activeModal === 'combat') this.renderCombat();
     else if (this.activeModal === 'cards') this.renderCards();
@@ -533,13 +539,15 @@ export class ModalManager {
           el(
             'div',
             { className: 'grid grid-cols-3 gap-2.5' },
-            ...[1, 2, 3].map((dice) =>
-              el('button', {
+            ...[1, 2, 3].map((dice) => {
+              const defDice = Math.min(3, defState.armies, dice);
+              return el('button', {
                 type: 'button',
                 disabled: !this.lastIsMyTurn || dice > maxDice || this.isRollingDice,
                 className:
                   'btn-tactical-sheen py-2.5 rounded-xl bg-gradient-to-b from-red-600 to-red-800 hover:from-red-500 hover:to-red-700 disabled:opacity-35 border border-red-400/40 text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-red-950/60 transition',
-                text: `🎲 ${dice} Dado${dice > 1 ? 's' : ''}`,
+                text: `🎲 ${dice}×${defDice}`,
+                title: `Ataque ${dice} dado(s) vs Defesa ${defDice} dado(s)`,
                 on: {
                   click: () =>
                     this.actions.sendCommand({
@@ -549,8 +557,8 @@ export class ModalManager {
                       diceCount: dice,
                     }),
                 },
-              })
-            )
+              });
+            })
           ),
           el('button', {
             type: 'button',
@@ -693,11 +701,25 @@ export class ModalManager {
 
     const fromDef = CLASSIC_BOARD_INDEX.territoriesById[ctx.from];
     const toDef = CLASSIC_BOARD_INDEX.territoriesById[ctx.to];
-    const maxMove = getMovableArmies(view.territories[ctx.from]);
+    const fromState = view.territories[ctx.from];
+    const maxMove = getMovableArmies(fromState);
     let amount = Math.min(1, maxMove);
     const valEl = el('span', {
       className: 'w-11 text-center font-extrabold text-lg text-white bg-slate-800 rounded-lg py-1',
       text: String(amount),
+    });
+    const rangeEl = el('input', {
+      type: 'range',
+      min: '1',
+      max: String(Math.max(1, maxMove)),
+      value: String(Math.max(1, amount)),
+      className: 'flex-1 accent-cyan-400',
+      on: {
+        input: (e) => {
+          amount = Number((e.target as HTMLInputElement).value);
+          valEl.textContent = String(amount);
+        },
+      },
     });
 
     const card = el(
@@ -711,18 +733,27 @@ export class ModalManager {
           className: 'text-xs text-slate-300',
           text: `Mover de ${fromDef.name} para ${toDef.name} (${FORTIFY_MODE_LABELS[view.rules.fortifyMode]}):`,
         }),
+        fromState.fortifiedIn > 0
+          ? el('div', {
+              className:
+                'rounded-lg bg-amber-950/55 border border-amber-500/45 px-3 py-1.5 text-[11px] text-amber-200',
+              text: `🔒 ${fromState.fortifiedIn} tropa(s) já remanejada(s) neste turno não podem sair de novo (RN-41). Disponível agora: ${maxMove}.`,
+            })
+          : null,
         el(
           'div',
-          { className: 'flex items-center gap-3' },
-          el('input', {
-            type: 'range',
-            min: '1',
-            max: String(Math.max(1, maxMove)),
-            value: '1',
-            className: 'flex-1 accent-cyan-400',
+          { className: 'flex items-center gap-2.5' },
+          rangeEl,
+          el('button', {
+            type: 'button',
+            disabled: maxMove < 1,
+            className:
+              'px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[11px] font-bold cursor-pointer',
+            text: 'Tudo',
             on: {
-              input: (e) => {
-                amount = Number((e.target as HTMLInputElement).value);
+              click: () => {
+                amount = Math.max(1, maxMove);
+                rangeEl.value = String(amount);
                 valEl.textContent = String(amount);
               },
             },
@@ -752,6 +783,7 @@ export class ModalManager {
                   amount,
                 });
                 this.close();
+                this.actions.onFortifySubmitted?.();
               },
             },
           })
@@ -947,6 +979,32 @@ export class ModalManager {
             })
           );
 
+    const upcomingTrades = getUpcomingTradeBonuses(view.tradeCount, 5);
+    const tradeProgressionBar = el(
+      'div',
+      {
+        className:
+          'rounded-xl bg-[#08121c] border border-slate-700/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2',
+      },
+      el('span', {
+        className: 'text-[11px] font-bold uppercase tracking-wider text-slate-300',
+        text: 'Próximas 5 trocas (global):',
+      }),
+      el(
+        'div',
+        { className: 'flex items-center gap-1.5 flex-wrap' },
+        ...upcomingTrades.map((val, idx) =>
+          el('span', {
+            className:
+              idx === 0
+                ? 'px-2.5 py-0.5 rounded-full bg-[#c4a259] text-slate-950 text-xs font-black font-mono shadow'
+                : 'px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300 text-xs font-mono font-semibold',
+            text: idx === 0 ? `Agora: +${val}` : `+${val}`,
+          })
+        )
+      )
+    );
+
     const card = el(
       'div',
       {
@@ -957,6 +1015,7 @@ export class ModalManager {
       el(
         'div',
         { className: 'p-5 space-y-4 overflow-y-auto' },
+        tradeProgressionBar,
         grid,
         el('p', {
           className: 'text-[11px] text-slate-300 text-center',
