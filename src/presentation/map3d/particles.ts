@@ -58,13 +58,12 @@ function seededRand(seed: number): () => number {
   };
 }
 
-// Subtle sunlit dust motes / atmospheric flecks drifting gently over the war table.
+// Subtle sunlit dust motes animated 100% on the GPU (zero per-frame CPU loop or buffer re-upload).
 export function buildAmbientParticlesLayer(bounds: BoardGeoData['bounds']): AmbientParticlesLayer {
   const group = new THREE.Group();
   const count = 90;
   const rng = seededRand(8842);
 
-  const basePositions = new Float32Array(count * 3);
   const positions = new Float32Array(count * 3);
   const phases = new Float32Array(count);
   const speeds = new Float32Array(count);
@@ -75,33 +74,52 @@ export function buildAmbientParticlesLayer(bounds: BoardGeoData['bounds']): Ambi
   const spanZ = bounds.height + padZ * 2;
 
   for (let i = 0; i < count; i++) {
-    const x = bounds.minX - padX + rng() * spanX;
-    const y = 2.5 + rng() * 11;
-    const z = bounds.minZ - padZ + rng() * spanZ;
-    basePositions[i * 3] = x;
-    basePositions[i * 3 + 1] = y;
-    basePositions[i * 3 + 2] = z;
-    positions[i * 3] = x;
-    positions[i * 3 + 1] = y;
-    positions[i * 3 + 2] = z;
+    positions[i * 3] = bounds.minX - padX + rng() * spanX;
+    positions[i * 3 + 1] = 2.5 + rng() * 11;
+    positions[i * 3 + 2] = bounds.minZ - padZ + rng() * spanZ;
     phases[i] = rng() * Math.PI * 2;
     speeds[i] = 0.35 + rng() * 0.55;
   }
 
   const geo = new THREE.BufferGeometry();
-  const posAttr = new THREE.BufferAttribute(positions, 3);
-  geo.setAttribute('position', posAttr);
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+  geo.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1));
 
   const tex = createSoftParticleTexture();
-  const mat = new THREE.PointsMaterial({
-    color: '#fef3c7',
-    map: tex,
-    size: 0.52,
+  const uniforms = {
+    uTime: { value: 0 },
+    uMap: { value: tex },
+    uColor: { value: new THREE.Color('#fef3c7') },
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
     transparent: true,
-    opacity: 0.32,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    sizeAttenuation: true,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      attribute float aPhase;
+      attribute float aSpeed;
+      void main() {
+        vec3 p = position;
+        p.x += sin(uTime * aSpeed * 0.4 + aPhase) * 1.4;
+        p.y += sin(uTime * aSpeed * 0.65 + aPhase * 1.7) * 0.55;
+        p.z += cos(uTime * aSpeed * 0.35 + aPhase) * 1.1;
+        vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+        gl_PointSize = clamp(240.0 / max(1.0, -mvPosition.z), 1.5, 9.0);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      uniform vec3 uColor;
+      void main() {
+        vec4 texel = texture2D(uMap, gl_PointCoord);
+        if (texel.a < 0.02) discard;
+        gl_FragColor = vec4(uColor, texel.a * 0.32);
+      }
+    `,
   });
 
   const points = new THREE.Points(geo, mat);
@@ -109,17 +127,7 @@ export function buildAmbientParticlesLayer(bounds: BoardGeoData['bounds']): Ambi
   group.add(points);
 
   const update = (elapsedSec: number): void => {
-    for (let i = 0; i < count; i++) {
-      const ph = phases[i] ?? 0;
-      const sp = speeds[i] ?? 0.5;
-      const bx = basePositions[i * 3] ?? 0;
-      const by = basePositions[i * 3 + 1] ?? 5;
-      const bz = basePositions[i * 3 + 2] ?? 0;
-      positions[i * 3] = bx + Math.sin(elapsedSec * sp * 0.4 + ph) * 1.4;
-      positions[i * 3 + 1] = by + Math.sin(elapsedSec * sp * 0.65 + ph * 1.7) * 0.55;
-      positions[i * 3 + 2] = bz + Math.cos(elapsedSec * sp * 0.35 + ph) * 1.1;
-    }
-    posAttr.needsUpdate = true;
+    uniforms.uTime.value = elapsedSec;
   };
 
   return {

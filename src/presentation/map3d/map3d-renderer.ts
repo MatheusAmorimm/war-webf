@@ -4,6 +4,7 @@ import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { CLASSIC_BOARD } from '@/domain/board/classic-board';
 import type { ContinentId, TerritoryId } from '@/domain/board/types';
 import type {
+  GraphicsQuality,
   MapEffect,
   MapRendererPort,
   MapViewModel,
@@ -71,15 +72,16 @@ export class Map3DRenderer implements MapRendererPort {
   private updateOcean: ((elapsedSec: number, cameraPos: THREE.Vector3) => void) | null = null;
   private updateAmbientVehicles: ((elapsedSec: number) => void) | null = null;
   private updateAmbientParticles: ((elapsedSec: number) => void) | null = null;
+  private ambientParticlesGroup: THREE.Group | null = null;
   private particleBursts: ParticleBurstSystem | null = null;
   private oceanStartAt = 0;
   private oceanIdleTimer: number | null = null;
   private reducedMotion = false;
-  private readonly prevCamPos = new THREE.Vector3();
-  private readonly prevTargetPos = new THREE.Vector3();
+  private graphicsQuality: GraphicsQuality = 'quality';
+  private labelsDirty = true;
+  private pendingPointerMove: PointerEvent | null = null;
+  private isDraggingCamera = false;
   private readonly upAxis = new THREE.Vector3(0, 1, 0);
-  private cameraBlurInitialized = false;
-  private cameraMotionBlur = 0;
 
   private readonly disposables: Array<{ dispose(): void }> = [];
   private readonly pointerListeners = new Set<
@@ -101,11 +103,18 @@ export class Map3DRenderer implements MapRendererPort {
   private resizeObserver: ResizeObserver | null = null;
   private disposed = false;
 
-  private readonly onPointerMove = (event: PointerEvent) => this.handlePointerMove(event);
+  private readonly onPointerMove = (event: PointerEvent) => {
+    this.pendingPointerMove = event;
+    this.requestRender();
+  };
   private readonly onPointerDown = (event: PointerEvent) => {
     this.pointerDownPos = { x: event.clientX, y: event.clientY };
+    this.isDraggingCamera = true;
   };
-  private readonly onPointerUp = (event: PointerEvent) => this.handlePointerUp(event);
+  private readonly onPointerUp = (event: PointerEvent) => {
+    this.isDraggingCamera = false;
+    this.handlePointerUp(event);
+  };
   private readonly onPointerLeave = () => this.clearHover();
   private readonly onContextLost = (event: Event) => {
     event.preventDefault();
@@ -141,9 +150,10 @@ export class Map3DRenderer implements MapRendererPort {
       alpha: true,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const isEco = this.graphicsQuality === 'performance';
+    renderer.setPixelRatio(isEco ? 1 : Math.min(window.devicePixelRatio, 1.5));
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = !isEco;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -194,6 +204,7 @@ export class Map3DRenderer implements MapRendererPort {
     controls.maxPolarAngle = 1.15;
     controls.addEventListener('change', () => {
       this.clampControlsTarget();
+      this.labelsDirty = true;
       this.requestRender();
     });
     this.controls = controls;
@@ -204,6 +215,8 @@ export class Map3DRenderer implements MapRendererPort {
     const seaRoutes = buildSeaRoutesLayer(meta, geo.bounds);
     const ambientVehicles = buildAmbientVehiclesLayer();
     const ambientParticles = buildAmbientParticlesLayer(geo.bounds);
+    ambientParticles.group.visible = this.graphicsQuality === 'quality';
+    this.ambientParticlesGroup = ambientParticles.group;
     decor.group.add(seaRoutes.group, ambientVehicles.group, ambientParticles.group);
     scene.add(decor.group);
     this.decorGroup = decor.group;
@@ -237,8 +250,7 @@ export class Map3DRenderer implements MapRendererPort {
     scene.add(effectsGroup);
     this.effectsGroup = effectsGroup;
     this.particleBursts = new ParticleBurstSystem(effectsGroup);
-    this.cameraBlurInitialized = false;
-    this.cameraMotionBlur = 0;
+    this.labelsDirty = true;
 
     // Static shadow map baked once after scene creation.
     renderer.shadowMap.needsUpdate = true;
@@ -367,7 +379,9 @@ export class Map3DRenderer implements MapRendererPort {
         },
       });
 
-      this.particleBursts?.spawnAttackBurst(start, end, now);
+      if (this.graphicsQuality === 'quality') {
+        this.particleBursts?.spawnAttackBurst(start, end, now);
+      }
       // Impact flash sphere bursting when shell hits the defender.
       const flashGeo = new THREE.SphereGeometry(1.15, 16, 16);
       const flashMat = new THREE.MeshBasicMaterial({
@@ -441,11 +455,13 @@ export class Map3DRenderer implements MapRendererPort {
       ring.position.set(ax, TERRITORY_TOP_Y + 0.25, az);
       this.effectsGroup.add(ring);
 
-      const burstOrigin = new THREE.Vector3(ax, TERRITORY_TOP_Y + 0.35, az);
-      if (effect.type === 'conquest') {
-        this.particleBursts?.spawnConquestBurst(burstOrigin, ARMY_PALETTE[effect.color].emblem, now);
-      } else {
-        this.particleBursts?.spawnReinforceBurst(burstOrigin, ARMY_PALETTE[effect.color].emblem, now);
+      if (this.graphicsQuality === 'quality') {
+        const burstOrigin = new THREE.Vector3(ax, TERRITORY_TOP_Y + 0.35, az);
+        if (effect.type === 'conquest') {
+          this.particleBursts?.spawnConquestBurst(burstOrigin, ARMY_PALETTE[effect.color].emblem, now);
+        } else {
+          this.particleBursts?.spawnReinforceBurst(burstOrigin, ARMY_PALETTE[effect.color].emblem, now);
+        }
       }
 
       this.activeEffects.push({
@@ -467,11 +483,39 @@ export class Map3DRenderer implements MapRendererPort {
     this.requestRender();
   }
 
+  setGraphicsQuality(quality: GraphicsQuality): void {
+    this.graphicsQuality = quality;
+    const isEco = quality === 'performance';
+    if (this.ambientParticlesGroup) {
+      this.ambientParticlesGroup.visible = !isEco;
+    }
+    if (this.renderer) {
+      this.renderer.setPixelRatio(isEco ? 1 : Math.min(window.devicePixelRatio, 1.5));
+      this.renderer.shadowMap.enabled = !isEco;
+      if (!isEco) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+      if (this.container) {
+        this.renderer.setSize(
+          Math.max(1, this.container.clientWidth),
+          Math.max(1, this.container.clientHeight)
+        );
+      }
+    }
+    if (isEco && this.oceanIdleTimer !== null) {
+      window.clearTimeout(this.oceanIdleTimer);
+      this.oceanIdleTimer = null;
+    }
+    this.labelsDirty = true;
+    this.requestRender();
+  }
+
   resetCamera(): void {
     if (!this.camera || !this.controls) return;
     this.camera.position.copy(DEFAULT_CAMERA_POS);
     this.controls.target.copy(DEFAULT_TARGET);
     this.controls.update();
+    this.labelsDirty = true;
     this.requestRender();
   }
 
@@ -489,6 +533,8 @@ export class Map3DRenderer implements MapRendererPort {
     this.updateOcean = null;
     this.updateAmbientVehicles = null;
     this.updateAmbientParticles = null;
+    this.ambientParticlesGroup = null;
+    this.pendingPointerMove = null;
     this.particleBursts?.dispose();
     this.particleBursts = null;
     this.resizeObserver?.disconnect();
@@ -571,8 +617,44 @@ export class Map3DRenderer implements MapRendererPort {
     }
 
     this.tokensLayer.update(view, this.getCurrentLifts());
-    if (this.renderer) {
+    this.labelsDirty = true;
+    if (this.renderer && this.graphicsQuality === 'quality') {
       this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  // Fast-path hover update: modifies only the affected territory instead of rebuilding all 42 labels.
+  private updateHoverVisual(territoryId: TerritoryId | null): void {
+    if (!territoryId || !this.territoryLayer || !this.lastView) return;
+    const entry = this.territoryLayer.entries[territoryId];
+    const visual = this.lastView.territories[territoryId];
+    const palette = ARMY_PALETTE[visual.ownerColor];
+    const focusedContinent: ContinentId | null = this.lastView.focusedContinentId ?? null;
+    const inFocusedContinent =
+      focusedContinent !== null &&
+      CLASSIC_BOARD.territories.find((t) => t.id === territoryId)?.continent === focusedContinent;
+    const isHovered = this.hoveredId === territoryId;
+
+    if (inFocusedContinent) {
+      entry.targetLift = isHovered ? 0.92 : 0.72;
+      entry.material.emissive.set(palette.emblem);
+      entry.material.emissiveIntensity = isHovered ? 0.3 : 0.2;
+    } else if (visual.highlight === 'selected') {
+      entry.targetLift = 0.55;
+      entry.material.emissive.set('#ffffff');
+      entry.material.emissiveIntensity = 0.16;
+    } else if (visual.highlight === 'attackTarget') {
+      entry.targetLift = isHovered ? 0.45 : 0.2;
+      entry.material.emissive.set(TABLE_THEME.attackHighlight);
+      entry.material.emissiveIntensity = 0.22;
+    } else if (visual.highlight === 'fortifyTarget') {
+      entry.targetLift = isHovered ? 0.45 : 0.2;
+      entry.material.emissive.set(TABLE_THEME.fortifyHighlight);
+      entry.material.emissiveIntensity = 0.22;
+    } else {
+      entry.targetLift = isHovered ? 0.34 : 0;
+      entry.material.emissive.set(palette.emblem);
+      entry.material.emissiveIntensity = isHovered ? 0.16 : 0;
     }
   }
 
@@ -605,6 +687,7 @@ export class Map3DRenderer implements MapRendererPort {
       this.backdropCanvas.width = this.renderer.domElement.width;
       this.backdropCanvas.height = this.renderer.domElement.height;
     }
+    this.labelsDirty = true;
     this.requestRender();
   }
 
@@ -621,11 +704,13 @@ export class Map3DRenderer implements MapRendererPort {
   }
 
   private handlePointerMove(event: PointerEvent): void {
+    if (this.isDraggingCamera) return;
     const picked = this.pickTerritory(event);
     if (picked === this.hoveredId) return;
 
-    if (this.hoveredId) {
-      this.emitPointer(this.hoveredId, 'leave');
+    const prev = this.hoveredId;
+    if (prev) {
+      this.emitPointer(prev, 'leave');
     }
     this.hoveredId = picked;
     if (this.renderer) {
@@ -634,10 +719,8 @@ export class Map3DRenderer implements MapRendererPort {
     if (picked) {
       this.emitPointer(picked, 'hover');
     }
-    if (this.lastView) {
-      this.applyViewToScene(this.lastView);
-    }
-    this.requestRender();
+    this.updateHoverVisual(prev);
+    this.updateHoverVisual(picked);
   }
 
   private handlePointerUp(event: PointerEvent): void {
@@ -656,13 +739,13 @@ export class Map3DRenderer implements MapRendererPort {
   }
 
   private clearHover(): void {
+    this.isDraggingCamera = false;
+    this.pendingPointerMove = null;
     if (!this.hoveredId) return;
     const prev = this.hoveredId;
     this.hoveredId = null;
     this.emitPointer(prev, 'leave');
-    if (this.lastView) {
-      this.applyViewToScene(this.lastView);
-    }
+    this.updateHoverVisual(prev);
     this.requestRender();
   }
 
@@ -686,50 +769,34 @@ export class Map3DRenderer implements MapRendererPort {
 
     let needsMoreFrames = false;
 
+    // Throttle raycasting to at most once per animation frame (skipped while dragging camera).
+    if (this.pendingPointerMove) {
+      const moveEvent = this.pendingPointerMove;
+      this.pendingPointerMove = null;
+      this.handlePointerMove(moveEvent);
+    }
+
     if (this.controls) {
       const moved = this.controls.update();
-      if (moved) needsMoreFrames = true;
+      if (moved) {
+        this.labelsDirty = true;
+        needsMoreFrames = true;
+      }
     }
 
     const now = performance.now();
     const oceanElapsedSec = this.reducedMotion ? 0 : (now - this.oceanStartAt) * 0.001;
-    this.updateOcean?.(oceanElapsedSec, this.camera.position);
-    this.updateAmbientVehicles?.(oceanElapsedSec);
-    this.updateAmbientParticles?.(oceanElapsedSec);
+    const isEco = this.graphicsQuality === 'performance';
+    if (!isEco) {
+      this.updateOcean?.(oceanElapsedSec, this.camera.position);
+      this.updateAmbientVehicles?.(oceanElapsedSec);
+      this.updateAmbientParticles?.(oceanElapsedSec);
+    } else {
+      this.updateOcean?.(0, this.camera.position);
+    }
 
     if (this.particleBursts?.update(now)) {
       needsMoreFrames = true;
-    }
-
-    // Camera velocity motion blur on rapid orbit/pan/zoom sweeps (auto-settles smoothly to 0px).
-    const focusedNow: ContinentId | null = this.lastView?.focusedContinentId ?? null;
-    if (this.controls) {
-      if (!this.cameraBlurInitialized) {
-        this.prevCamPos.copy(this.camera.position);
-        this.prevTargetPos.copy(this.controls.target);
-        this.cameraBlurInitialized = true;
-      }
-      const speed =
-        this.camera.position.distanceTo(this.prevCamPos) +
-        this.controls.target.distanceTo(this.prevTargetPos);
-      this.prevCamPos.copy(this.camera.position);
-      this.prevTargetPos.copy(this.controls.target);
-
-      const targetBlur =
-        this.reducedMotion || focusedNow !== null
-          ? 0
-          : Math.min(1.35, Math.max(0, (speed - 0.55) * 0.24));
-      this.cameraMotionBlur += (targetBlur - this.cameraMotionBlur) * (targetBlur > this.cameraMotionBlur ? 0.35 : 0.2);
-
-      if (this.cameraMotionBlur > 0.06) {
-        this.renderer.domElement.style.filter = `blur(${this.cameraMotionBlur.toFixed(2)}px) saturate(1.04)`;
-        needsMoreFrames = true;
-      } else {
-        this.cameraMotionBlur = 0;
-        if (this.renderer.domElement.style.filter) {
-          this.renderer.domElement.style.filter = '';
-        }
-      }
     }
 
     if (this.territoryLayer && this.lastView) {
@@ -785,7 +852,7 @@ export class Map3DRenderer implements MapRendererPort {
 
       if (liftChanged && this.tokensLayer) {
         this.tokensLayer.update(this.lastView, this.getCurrentLifts());
-        this.renderer.shadowMap.needsUpdate = true;
+        this.labelsDirty = true;
       }
     }
 
@@ -871,18 +938,26 @@ export class Map3DRenderer implements MapRendererPort {
       this.renderer.render(this.scene, this.camera);
     }
 
-    this.labelRenderer.render(this.scene, this.camera);
+    if (this.labelsDirty) {
+      this.labelRenderer.render(this.scene, this.camera);
+      this.labelsDirty = false;
+    }
 
     if (needsMoreFrames) {
       this.requestRender();
-    } else if (!this.reducedMotion && !this.disposed && !document.hidden) {
+    } else if (
+      !this.reducedMotion &&
+      this.graphicsQuality === 'quality' &&
+      !this.disposed &&
+      !document.hidden
+    ) {
       if (this.oceanIdleTimer === null) {
         this.oceanIdleTimer = window.setTimeout(() => {
           this.oceanIdleTimer = null;
-          if (!this.disposed && !document.hidden) {
+          if (!this.disposed && this.graphicsQuality === 'quality' && !document.hidden) {
             this.requestRender();
           }
-        }, 33);
+        }, 50);
       }
     }
   }

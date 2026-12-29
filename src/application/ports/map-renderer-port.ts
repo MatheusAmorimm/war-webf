@@ -3,6 +3,7 @@ import type { ArmyColor } from '@/domain/model/rules';
 
 export type TerritoryPointerKind = 'click' | 'hover' | 'leave';
 export type TerritoryHighlight = 'none' | 'selected' | 'attackTarget' | 'fortifyTarget';
+export type GraphicsQuality = 'quality' | 'performance';
 export type Unsubscribe = () => void;
 
 export interface TerritoryVisualState {
@@ -35,6 +36,7 @@ export interface MapRendererPort {
     }) => void
   ): Unsubscribe;
   playEffect(effect: MapEffect): void;
+  setGraphicsQuality?(quality: GraphicsQuality): void;
   resetCamera(): void;
   dispose(): void;
 }

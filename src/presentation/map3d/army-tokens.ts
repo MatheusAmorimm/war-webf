@@ -15,6 +15,13 @@ interface LabelNode {
   readonly wrapperEl: HTMLDivElement;
   readonly countEl: HTMLSpanElement;
   readonly badgeEl: HTMLDivElement;
+  lastCount: string;
+  lastBg: string;
+  lastText: string;
+  lastBorder: string;
+  lastFilter: string;
+  lastOpacity: string;
+  lastTransform: string;
 }
 
 export interface ArmyTokensLayer {
@@ -108,6 +115,13 @@ export function buildArmyTokensLayer(meta: BoardMetaData): ArmyTokensLayer {
       wrapperEl: wrapper,
       countEl,
       badgeEl,
+      lastCount: '1',
+      lastBg: '',
+      lastText: '',
+      lastBorder: '',
+      lastFilter: '',
+      lastOpacity: '1',
+      lastTransform: 'translate(-50%, -65%)',
     });
   });
 
@@ -140,12 +154,22 @@ export function buildArmyTokensLayer(meta: BoardMetaData): ArmyTokensLayer {
       if (node) {
         node.object.position.set(ax, TERRITORY_TOP_Y + 0.85 + lift, az);
         if (pass === 'all') {
-          node.countEl.textContent = view.colorblindMode
+          const nextCount = view.colorblindMode
             ? `${palette.symbol} ${visual.armies}`
             : String(visual.armies);
-          node.badgeEl.style.backgroundColor = palette.fill;
-          node.badgeEl.style.color = palette.text;
-          node.badgeEl.style.borderColor =
+          if (node.lastCount !== nextCount) {
+            node.lastCount = nextCount;
+            node.countEl.textContent = nextCount;
+          }
+          if (node.lastBg !== palette.fill) {
+            node.lastBg = palette.fill;
+            node.badgeEl.style.backgroundColor = palette.fill;
+          }
+          if (node.lastText !== palette.text) {
+            node.lastText = palette.text;
+            node.badgeEl.style.color = palette.text;
+          }
+          const nextBorder =
             visual.highlight === 'attackTarget'
               ? '#ef4444'
               : visual.highlight === 'fortifyTarget'
@@ -153,19 +177,30 @@ export function buildArmyTokensLayer(meta: BoardMetaData): ArmyTokensLayer {
                 : visual.highlight === 'selected'
                   ? '#ffffff'
                   : 'rgba(255,255,255,0.75)';
+          if (node.lastBorder !== nextBorder) {
+            node.lastBorder = nextBorder;
+            node.badgeEl.style.borderColor = nextBorder;
+          }
         }
-        if (focusedContinentId === null) {
-          node.wrapperEl.style.filter = '';
-          node.wrapperEl.style.opacity = '1';
-          node.wrapperEl.style.transform = 'translate(-50%, -65%)';
-        } else if (isFocused) {
-          node.wrapperEl.style.filter = 'none';
-          node.wrapperEl.style.opacity = '1';
-          node.wrapperEl.style.transform = 'translate(-50%, -65%) scale(1.08)';
-        } else {
-          node.wrapperEl.style.filter = 'blur(2.6px)';
-          node.wrapperEl.style.opacity = '0.28';
-          node.wrapperEl.style.transform = 'translate(-50%, -65%)';
+        const nextFilter =
+          focusedContinentId === null ? '' : isFocused ? 'none' : 'blur(2.6px)';
+        const nextOpacity =
+          focusedContinentId === null || isFocused ? '1' : '0.28';
+        const nextTransform =
+          focusedContinentId !== null && isFocused
+            ? 'translate(-50%, -65%) scale(1.08)'
+            : 'translate(-50%, -65%)';
+        if (node.lastFilter !== nextFilter) {
+          node.lastFilter = nextFilter;
+          node.wrapperEl.style.filter = nextFilter;
+        }
+        if (node.lastOpacity !== nextOpacity) {
+          node.lastOpacity = nextOpacity;
+          node.wrapperEl.style.opacity = nextOpacity;
+        }
+        if (node.lastTransform !== nextTransform) {
+          node.lastTransform = nextTransform;
+          node.wrapperEl.style.transform = nextTransform;
         }
       }
     });

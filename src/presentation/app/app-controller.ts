@@ -2,7 +2,7 @@ import { ACHIEVEMENT_BY_ID } from '@/application/account/achievements';
 import type { BotDifficulty } from '@/application/bots/bot-strategy';
 import type { AccountPort, RoomInviteEntry } from '@/application/ports/account-port';
 import type { AudioPort, SoundEffect } from '@/application/ports/audio-port';
-import type { MapRendererPort } from '@/application/ports/map-renderer-port';
+import type { GraphicsQuality, MapRendererPort } from '@/application/ports/map-renderer-port';
 import type { StoragePort } from '@/application/ports/storage-port';
 import type { UpdateGuardPort } from '@/application/ports/update-guard-port';
 import type { ClientCommandIntent, PlayerView, VisibleEvent } from '@/application/protocol/messages';
@@ -72,6 +72,8 @@ export interface AppRuntimeDeps {
 
 const DEFAULT_TITLE = 'WAR Tático — Multiplayer Online';
 const COLORBLIND_PREF_KEY = 'war:pref:colorblind';
+const GRAPHICS_QUALITY_PREF_KEY = 'war:pref:graphicsQuality';
+const LEGACY_ECO_MODE_PREF_KEY = 'war:pref:ecoMode';
 const MUSIC_VOL_PREF_KEY = 'war:pref:musicVol';
 const SFX_VOL_PREF_KEY = 'war:pref:sfxVol';
 const LAST_JOINED_ROOM_KEY = 'war:last-joined-room';
@@ -129,6 +131,7 @@ export class AppController {
   private lastTimerTotalSec: number | null = null;
   private readonly pendingAudioTimers = new Set<number>();
   private colorblindMode = false;
+  private graphicsQuality: GraphicsQuality = 'quality';
   private updateBannerEl: HTMLElement | null = null;
   private reconnectBannerEl: HTMLElement | null = null;
   private invitePopupEl: HTMLElement | null = null;
@@ -140,6 +143,12 @@ export class AppController {
     this.deps = deps;
     this.mapMode = deps.detectWebGL2() ? '3d' : '2d';
     this.colorblindMode = deps.storage.getItem(COLORBLIND_PREF_KEY) === '1';
+    const storedQuality = deps.storage.getItem(GRAPHICS_QUALITY_PREF_KEY);
+    if (storedQuality === 'performance' || storedQuality === 'quality') {
+      this.graphicsQuality = storedQuality;
+    } else if (deps.storage.getItem(LEGACY_ECO_MODE_PREF_KEY) === '1') {
+      this.graphicsQuality = 'performance';
+    }
     const initialMusicVol = readStoredVolume(deps.storage.getItem(MUSIC_VOL_PREF_KEY), 0.7);
     const initialSfxVol = readStoredVolume(deps.storage.getItem(SFX_VOL_PREF_KEY), 0.85);
     this.deps.audio.setMusicVolume(initialMusicVol);
@@ -315,6 +324,19 @@ export class AppController {
         if (view) this.modals.openRules(view);
       },
       onToggleMapMode: () => void this.toggleMapMode(),
+      onChangeGraphicsQuality: (quality) => {
+        if (this.graphicsQuality === quality) return;
+        this.graphicsQuality = quality;
+        this.deps.storage.setItem(GRAPHICS_QUALITY_PREF_KEY, quality);
+        this.gameView.setGraphicsQuality(quality);
+        this.mapRenderer?.setGraphicsQuality?.(quality);
+        this.modals.showToast(
+          quality === 'performance'
+            ? '⚡ Gráficos: Desempenho (mais leve e fluido).'
+            : '✨ Gráficos: Qualidade (sombras, partículas e animações completas).',
+          'info'
+        );
+      },
       onToggleColorblind: () => {
         this.colorblindMode = !this.colorblindMode;
         this.deps.storage.setItem(COLORBLIND_PREF_KEY, this.colorblindMode ? '1' : '0');
@@ -356,6 +378,7 @@ export class AppController {
     });
 
     this.gameView.setColorblindMode(this.colorblindMode);
+    this.gameView.setGraphicsQuality(this.graphicsQuality);
     this.gameView.setAudioVolumes(initialMusicVol, initialSfxVol);
     this.root.append(
       this.authView.element,
@@ -1027,6 +1050,7 @@ export class AppController {
         }
       });
       this.mapRenderer = renderer;
+      renderer.setGraphicsQuality?.(this.graphicsQuality);
       this.mapMounted = true;
       this.refreshGameUI();
     } catch (error) {

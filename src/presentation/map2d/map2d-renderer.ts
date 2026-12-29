@@ -1,6 +1,7 @@
 import { CLASSIC_BOARD } from '@/domain/board/classic-board';
 import type { ContinentId, TerritoryId } from '@/domain/board/types';
 import type {
+  GraphicsQuality,
   MapEffect,
   MapRendererPort,
   MapViewModel,
@@ -63,8 +64,11 @@ export class Map2DRenderer implements MapRendererPort {
   private readonly badgeTxtById = new Map<TerritoryId, SVGTextElement>();
   private oceanRect: SVGRectElement | null = null;
   private oceanTexRect: SVGRectElement | null = null;
+  private waveLayerRect: SVGRectElement | null = null;
+  private landGroup: SVGGElement | null = null;
   private ambientShipsGroup: SVGGElement | null = null;
   private ambientPlanesGroup: SVGGElement | null = null;
+  private graphicsQuality: GraphicsQuality = 'quality';
   private readonly pointerListeners = new Set<
     (event: {
       readonly id: TerritoryId;
@@ -285,6 +289,7 @@ export class Map2DRenderer implements MapRendererPort {
     waveLayerRect.setAttribute('fill', 'url(#war-2d-ocean-waves)');
     waveLayerRect.setAttribute('pointer-events', 'none');
     waveLayerRect.classList.add('war-svg-waves-anim');
+    this.waveLayerRect = waveLayerRect;
     panGroup.appendChild(waveLayerRect);
 
     // Dashed maritime/long-distance attack routes rendered over the ocean beneath territory borders.
@@ -411,6 +416,7 @@ export class Map2DRenderer implements MapRendererPort {
     // Territories wrapped in a tactile drop-shadow group
     const landGroup = document.createElementNS(SVG_NS, 'g');
     landGroup.setAttribute('filter', 'url(#war-2d-land-shadow)');
+    this.landGroup = landGroup;
     panGroup.appendChild(landGroup);
 
     const linenOverlayGroup = document.createElementNS(SVG_NS, 'g');
@@ -549,6 +555,29 @@ export class Map2DRenderer implements MapRendererPort {
 
     container.innerHTML = '';
     container.appendChild(svg);
+    this.applyGraphicsQuality();
+  }
+
+  setGraphicsQuality(quality: GraphicsQuality): void {
+    this.graphicsQuality = quality;
+    this.applyGraphicsQuality();
+  }
+
+  private applyGraphicsQuality(): void {
+    const isQuality = this.graphicsQuality === 'quality';
+    if (this.landGroup) {
+      if (isQuality) this.landGroup.setAttribute('filter', 'url(#war-2d-land-shadow)');
+      else this.landGroup.removeAttribute('filter');
+    }
+    if (this.waveLayerRect) {
+      this.waveLayerRect.classList.toggle('war-svg-waves-anim', isQuality);
+    }
+    if (this.ambientShipsGroup) {
+      this.ambientShipsGroup.style.display = isQuality ? '' : 'none';
+    }
+    if (this.ambientPlanesGroup) {
+      this.ambientPlanesGroup.style.display = isQuality ? '' : 'none';
+    }
   }
 
   private readonly onWindowMove = (e: PointerEvent) => {
@@ -771,6 +800,8 @@ export class Map2DRenderer implements MapRendererPort {
     this.badgeTxtById.clear();
     this.oceanRect = null;
     this.oceanTexRect = null;
+    this.waveLayerRect = null;
+    this.landGroup = null;
     this.ambientShipsGroup = null;
     this.ambientPlanesGroup = null;
     this.pointerListeners.clear();

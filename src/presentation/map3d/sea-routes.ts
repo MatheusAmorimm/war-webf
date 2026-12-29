@@ -41,6 +41,8 @@ export function buildSeaRoutesLayer(
   });
   disposables.push(lineMat, dotGeo, dotMat);
 
+  const dotPositions: Array<readonly [number, number, number]> = [];
+
   for (const route of meta.seaRoutes) {
     if (route.wrap) {
       const [ax, az] = route.fromPoint;
@@ -60,11 +62,7 @@ export function buildSeaRoutesLayer(
         group.add(line);
         disposables.push(geo);
       }
-      const d1 = new THREE.Mesh(dotGeo, dotMat);
-      d1.position.set(ax, 0.32, az);
-      const d2 = new THREE.Mesh(dotGeo, dotMat);
-      d2.position.set(vx, 0.32, vz);
-      group.add(d1, d2);
+      dotPositions.push([ax, 0.32, az], [vx, 0.32, vz]);
       continue;
     }
 
@@ -93,11 +91,20 @@ export function buildSeaRoutesLayer(
     group.add(line);
     disposables.push(geo);
 
-    const d1 = new THREE.Mesh(dotGeo, dotMat);
-    d1.position.set(fx, 0.22, fz);
-    const d2 = new THREE.Mesh(dotGeo, dotMat);
-    d2.position.set(tx, 0.22, tz);
-    group.add(d1, d2);
+    dotPositions.push([fx, 0.22, fz], [tx, 0.22, tz]);
+  }
+
+  // Single InstancedMesh for all route endpoint markers (1 draw call instead of 46).
+  if (dotPositions.length > 0) {
+    const instancedDots = new THREE.InstancedMesh(dotGeo, dotMat, dotPositions.length);
+    const dummy = new THREE.Object3D();
+    dotPositions.forEach(([x, y, z], idx) => {
+      dummy.position.set(x, y, z);
+      dummy.updateMatrix();
+      instancedDots.setMatrixAt(idx, dummy.matrix);
+    });
+    instancedDots.instanceMatrix.needsUpdate = true;
+    group.add(instancedDots);
   }
 
   return { group, disposables };

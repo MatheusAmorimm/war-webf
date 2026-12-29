@@ -187,11 +187,9 @@ function buildShip(
 
   const hull = new THREE.Mesh(geo.hullGeo, mat.hullMat);
   hull.position.y = 0.24;
-  hull.castShadow = true;
 
   const bridge = new THREE.Mesh(geo.bridgeGeo, mat.deckMat);
   bridge.position.set(0, 0.34, -0.18);
-  bridge.castShadow = true;
 
   const upper = new THREE.Mesh(geo.upperBridgeGeo, mat.deckMat);
   upper.position.set(0, 0.52, -0.22);

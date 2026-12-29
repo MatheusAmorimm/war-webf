@@ -1,3 +1,4 @@
+import type { GraphicsQuality } from '@/application/ports/map-renderer-port';
 import {
   MAX_CHAT_MESSAGE_LENGTH,
   type ChatMessage,
@@ -36,6 +37,7 @@ export interface GameViewActions {
   onOpenCards(): void;
   onOpenRules(): void;
   onToggleMapMode(): void;
+  onChangeGraphicsQuality(quality: GraphicsQuality): void;
   onToggleColorblind(): void;
   onResetCamera(): void;
   onToggleMute(): void;
@@ -90,6 +92,8 @@ export class GameView {
   private readonly surrenderBtn: HTMLButtonElement;
   private readonly colorblindBtn: HTMLButtonElement;
   private readonly modeBtn: HTMLButtonElement;
+  private readonly qualityPerfBtn: HTMLButtonElement;
+  private readonly qualityHighBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly audioPanelBtn: HTMLButtonElement;
   private readonly audioPopover: HTMLElement;
@@ -213,6 +217,32 @@ export class GameView {
       text: '3D',
       on: { click: () => actions.onToggleMapMode() },
     });
+    this.qualityPerfBtn = el('button', {
+      type: 'button',
+      className:
+        'px-2 py-1 rounded-l-md text-[11px] font-bold transition cursor-pointer whitespace-nowrap',
+      title: 'Gráficos: Desempenho (mais leve e fluido)',
+      text: '⚡ Desempenho',
+      on: { click: () => actions.onChangeGraphicsQuality('performance') },
+    });
+    this.qualityHighBtn = el('button', {
+      type: 'button',
+      className:
+        'px-2 py-1 rounded-r-md text-[11px] font-bold transition cursor-pointer whitespace-nowrap',
+      title: 'Gráficos: Qualidade (sombras, partículas e animações completas)',
+      text: '✨ Qualidade',
+      on: { click: () => actions.onChangeGraphicsQuality('quality') },
+    });
+    const qualityGroup = el(
+      'div',
+      {
+        className:
+          'inline-flex items-center rounded-lg border border-slate-600 bg-slate-900/90 p-0.5 shrink-0',
+        attrs: { role: 'group', 'aria-label': 'Qualidade gráfica' },
+      },
+      this.qualityPerfBtn,
+      this.qualityHighBtn
+    );
     this.muteBtn = el('button', {
       type: 'button',
       className:
@@ -353,6 +383,7 @@ export class GameView {
         this.objectiveBtn,
         this.colorblindBtn,
         this.modeBtn,
+        qualityGroup,
         el('button', {
           type: 'button',
           className:
@@ -801,6 +832,18 @@ export class GameView {
 
   setMapModeLabel(mode: '3d' | '2d'): void {
     this.modeBtn.textContent = mode.toUpperCase();
+  }
+
+  setGraphicsQuality(quality: GraphicsQuality): void {
+    const isPerf = quality === 'performance';
+    this.qualityPerfBtn.setAttribute('aria-pressed', String(isPerf));
+    this.qualityHighBtn.setAttribute('aria-pressed', String(!isPerf));
+    this.qualityPerfBtn.className = isPerf
+      ? 'px-2 py-1 rounded-l-md text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap bg-emerald-500 text-slate-950 shadow'
+      : 'px-2 py-1 rounded-l-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap text-slate-300 hover:text-white hover:bg-slate-800';
+    this.qualityHighBtn.className = !isPerf
+      ? 'px-2 py-1 rounded-r-md text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap bg-[#c4a259] text-slate-950 shadow'
+      : 'px-2 py-1 rounded-r-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap text-slate-300 hover:text-white hover:bg-slate-800';
   }
 
   setMuted(muted: boolean): void {
