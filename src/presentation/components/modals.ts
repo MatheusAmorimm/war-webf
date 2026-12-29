@@ -79,7 +79,7 @@ export class ModalManager {
       warn: 'bg-amber-950/95 border-amber-500/60 text-amber-100',
       error: 'bg-red-950/95 border-red-500/60 text-red-100',
     };
-    this.toastEl.className = `pointer-events-auto fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border px-4 py-3 text-xs sm:text-sm font-medium shadow-2xl ${styles[kind]}`;
+    this.toastEl.className = `pointer-events-auto fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border px-4 py-3 text-xs sm:text-sm font-medium shadow-2xl war-toast-motion-in ${styles[kind]}`;
     this.toastEl.textContent = message;
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => {

@@ -15,6 +15,7 @@ import type { BoardGeoData, BoardMetaData } from '@/presentation/map/geo-types';
 import { ARMY_PALETTE, TABLE_THEME } from '@/presentation/map/palette';
 import { buildAmbientVehiclesLayer } from './ambient-vehicles';
 import { buildArmyTokensLayer, type ArmyTokensLayer } from './army-tokens';
+import { ParticleBurstSystem, buildAmbientParticlesLayer } from './particles';
 import { buildTableLighting, buildWarTableDecor } from './scene-theme';
 import { buildSeaRoutesLayer } from './sea-routes';
 import {
@@ -66,12 +67,19 @@ export class Map3DRenderer implements MapRendererPort {
   private territoryLayer: TerritoryLayer | null = null;
   private tokensLayer: ArmyTokensLayer | null = null;
   private effectsGroup: THREE.Group | null = null;
-  private readonly oceanBgColor = new THREE.Color('#041a2e');
+  private readonly oceanBgColor = new THREE.Color('#082a45');
   private updateOcean: ((elapsedSec: number, cameraPos: THREE.Vector3) => void) | null = null;
   private updateAmbientVehicles: ((elapsedSec: number) => void) | null = null;
+  private updateAmbientParticles: ((elapsedSec: number) => void) | null = null;
+  private particleBursts: ParticleBurstSystem | null = null;
   private oceanStartAt = 0;
   private oceanIdleTimer: number | null = null;
   private reducedMotion = false;
+  private readonly prevCamPos = new THREE.Vector3();
+  private readonly prevTargetPos = new THREE.Vector3();
+  private readonly upAxis = new THREE.Vector3(0, 1, 0);
+  private cameraBlurInitialized = false;
+  private cameraMotionBlur = 0;
 
   private readonly disposables: Array<{ dispose(): void }> = [];
   private readonly pointerListeners = new Set<
@@ -192,14 +200,16 @@ export class Map3DRenderer implements MapRendererPort {
 
     scene.add(buildTableLighting());
 
-    const decor = buildWarTableDecor(geo);
+    const decor = buildWarTableDecor(geo, () => this.requestRender());
     const seaRoutes = buildSeaRoutesLayer(meta, geo.bounds);
     const ambientVehicles = buildAmbientVehiclesLayer();
-    decor.group.add(seaRoutes.group, ambientVehicles.group);
+    const ambientParticles = buildAmbientParticlesLayer(geo.bounds);
+    decor.group.add(seaRoutes.group, ambientVehicles.group, ambientParticles.group);
     scene.add(decor.group);
     this.decorGroup = decor.group;
     this.updateOcean = decor.updateOcean;
     this.updateAmbientVehicles = ambientVehicles.update;
+    this.updateAmbientParticles = ambientParticles.update;
     this.oceanStartAt = performance.now();
     this.reducedMotion = Boolean(
       typeof window !== 'undefined' &&
@@ -209,10 +219,11 @@ export class Map3DRenderer implements MapRendererPort {
     this.disposables.push(
       ...decor.disposables,
       ...seaRoutes.disposables,
-      ...ambientVehicles.disposables
+      ...ambientVehicles.disposables,
+      ...ambientParticles.disposables
     );
 
-    const territoryLayer = buildTerritoryLayer(geo);
+    const territoryLayer = buildTerritoryLayer(geo, () => this.requestRender());
     scene.add(territoryLayer.group);
     this.territoryLayer = territoryLayer;
     this.disposables.push(...territoryLayer.disposables);
@@ -225,6 +236,9 @@ export class Map3DRenderer implements MapRendererPort {
     const effectsGroup = new THREE.Group();
     scene.add(effectsGroup);
     this.effectsGroup = effectsGroup;
+    this.particleBursts = new ParticleBurstSystem(effectsGroup);
+    this.cameraBlurInitialized = false;
+    this.cameraMotionBlur = 0;
 
     // Static shadow map baked once after scene creation.
     renderer.shadowMap.needsUpdate = true;
@@ -323,6 +337,37 @@ export class Map3DRenderer implements MapRendererPort {
         });
       }
 
+      // Velocity-aligned motion-blur tracer streak following the ballistic arc.
+      const streakGeo = new THREE.CylinderGeometry(0.08, 0.24, 3.1, 8);
+      const streakMat = new THREE.MeshBasicMaterial({
+        color: '#fb923c',
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const streak = new THREE.Mesh(streakGeo, streakMat);
+      this.effectsGroup.add(streak);
+      const tanVec = new THREE.Vector3();
+
+      this.activeEffects.push({
+        object: streak,
+        startedAt: now,
+        durationMs: 680,
+        update: (t) => {
+          streak.position.copy(curve.getPoint(t));
+          curve.getTangent(t, tanVec);
+          streak.quaternion.setFromUnitVectors(this.upAxis, tanVec);
+          streak.scale.set(1, 0.65 + Math.sin(t * Math.PI) * 0.85, 1);
+          streakMat.opacity = (1 - t * 0.45) * 0.72;
+        },
+        dispose: () => {
+          streakGeo.dispose();
+          streakMat.dispose();
+        },
+      });
+
+      this.particleBursts?.spawnAttackBurst(start, end, now);
       // Impact flash sphere bursting when shell hits the defender.
       const flashGeo = new THREE.SphereGeometry(1.15, 16, 16);
       const flashMat = new THREE.MeshBasicMaterial({
@@ -396,6 +441,13 @@ export class Map3DRenderer implements MapRendererPort {
       ring.position.set(ax, TERRITORY_TOP_Y + 0.25, az);
       this.effectsGroup.add(ring);
 
+      const burstOrigin = new THREE.Vector3(ax, TERRITORY_TOP_Y + 0.35, az);
+      if (effect.type === 'conquest') {
+        this.particleBursts?.spawnConquestBurst(burstOrigin, ARMY_PALETTE[effect.color].emblem, now);
+      } else {
+        this.particleBursts?.spawnReinforceBurst(burstOrigin, ARMY_PALETTE[effect.color].emblem, now);
+      }
+
       this.activeEffects.push({
         object: ring,
         startedAt: now,
@@ -436,6 +488,9 @@ export class Map3DRenderer implements MapRendererPort {
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.updateOcean = null;
     this.updateAmbientVehicles = null;
+    this.updateAmbientParticles = null;
+    this.particleBursts?.dispose();
+    this.particleBursts = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
 
@@ -516,6 +571,9 @@ export class Map3DRenderer implements MapRendererPort {
     }
 
     this.tokensLayer.update(view, this.getCurrentLifts());
+    if (this.renderer) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
   }
 
   private getCurrentLifts(): Record<TerritoryId, number> {
@@ -637,6 +695,42 @@ export class Map3DRenderer implements MapRendererPort {
     const oceanElapsedSec = this.reducedMotion ? 0 : (now - this.oceanStartAt) * 0.001;
     this.updateOcean?.(oceanElapsedSec, this.camera.position);
     this.updateAmbientVehicles?.(oceanElapsedSec);
+    this.updateAmbientParticles?.(oceanElapsedSec);
+
+    if (this.particleBursts?.update(now)) {
+      needsMoreFrames = true;
+    }
+
+    // Camera velocity motion blur on rapid orbit/pan/zoom sweeps (auto-settles smoothly to 0px).
+    const focusedNow: ContinentId | null = this.lastView?.focusedContinentId ?? null;
+    if (this.controls) {
+      if (!this.cameraBlurInitialized) {
+        this.prevCamPos.copy(this.camera.position);
+        this.prevTargetPos.copy(this.controls.target);
+        this.cameraBlurInitialized = true;
+      }
+      const speed =
+        this.camera.position.distanceTo(this.prevCamPos) +
+        this.controls.target.distanceTo(this.prevTargetPos);
+      this.prevCamPos.copy(this.camera.position);
+      this.prevTargetPos.copy(this.controls.target);
+
+      const targetBlur =
+        this.reducedMotion || focusedNow !== null
+          ? 0
+          : Math.min(1.35, Math.max(0, (speed - 0.55) * 0.24));
+      this.cameraMotionBlur += (targetBlur - this.cameraMotionBlur) * (targetBlur > this.cameraMotionBlur ? 0.35 : 0.2);
+
+      if (this.cameraMotionBlur > 0.06) {
+        this.renderer.domElement.style.filter = `blur(${this.cameraMotionBlur.toFixed(2)}px) saturate(1.04)`;
+        needsMoreFrames = true;
+      } else {
+        this.cameraMotionBlur = 0;
+        if (this.renderer.domElement.style.filter) {
+          this.renderer.domElement.style.filter = '';
+        }
+      }
+    }
 
     if (this.territoryLayer && this.lastView) {
       let liftChanged = false;
@@ -691,6 +785,7 @@ export class Map3DRenderer implements MapRendererPort {
 
       if (liftChanged && this.tokensLayer) {
         this.tokensLayer.update(this.lastView, this.getCurrentLifts());
+        this.renderer.shadowMap.needsUpdate = true;
       }
     }
 

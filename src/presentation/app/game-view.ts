@@ -12,7 +12,6 @@ import type { Card, GamePhase } from '@/domain/model/entities';
 import type { ArmyColor } from '@/domain/model/rules';
 import {
   MANDATORY_TRADE_HAND_SIZE,
-  getUpcomingTradeBonuses,
   isValidCardSet,
 } from '@/domain/rules/cards';
 import {
@@ -120,7 +119,6 @@ export class GameView {
   private readonly cardsCountEl: HTMLElement;
   private readonly cardsReadyBadge: HTMLElement;
   private readonly poolsBox: HTMLElement;
-  private readonly tradeStripEl: HTMLElement;
   private readonly deployRow: HTMLElement;
   private readonly deployButtons: Record<number, HTMLButtonElement> = {};
   private readonly undoBtn: HTMLButtonElement;
@@ -155,7 +153,6 @@ export class GameView {
   private lastPlayersKey = '';
   private lastPoolsKey = '';
   private lastBonusCardKey = '';
-  private lastTradesKey = '';
 
   constructor(actions: GameViewActions) {
     this.actions = actions;
@@ -398,7 +395,7 @@ export class GameView {
 
     this.liveCombatEl = el('div', {
       className:
-        'hidden pointer-events-none absolute top-11 left-1/2 -translate-x-1/2 z-30 rounded-xl bg-[#130d0c]/95 border border-red-500/60 px-4 py-1.5 text-xs text-slate-100 shadow-2xl backdrop-blur-sm',
+        'hidden pointer-events-none absolute top-11 left-1/2 -translate-x-1/2 z-30 rounded-xl bg-[#130d0c]/95 border border-red-500/60 px-4 py-1.5 text-xs text-slate-100 shadow-2xl backdrop-blur-sm war-toast-motion-in',
     });
 
     this.continentBonusCard = el('div', {
@@ -548,9 +545,6 @@ export class GameView {
     );
 
     this.poolsBox = el('div', { className: 'flex flex-wrap items-center gap-1 text-[10px]' });
-    this.tradeStripEl = el('div', {
-      className: 'flex flex-wrap items-center gap-1 text-[9px] text-slate-300',
-    });
 
     this.nextBtn = el('button', {
       type: 'button',
@@ -571,7 +565,6 @@ export class GameView {
         'div',
         { className: 'flex flex-col justify-between gap-1 shrink-0' },
         this.poolsBox,
-        this.tradeStripEl,
         this.deployRow
       ),
       this.nextBtn
@@ -1276,29 +1269,6 @@ export class GameView {
         );
         this.continentBonusCard.classList.remove('hidden');
       }
-    }
-
-    // Live upcoming 5 card trade bonuses (updates automatically after every trade).
-    const tradesKey = String(view.tradeCount);
-    if (tradesKey !== this.lastTradesKey) {
-      this.lastTradesKey = tradesKey;
-      const upcoming = getUpcomingTradeBonuses(view.tradeCount, 5);
-      clearChildren(this.tradeStripEl);
-      this.tradeStripEl.append(
-        el('span', {
-          className: 'font-bold uppercase tracking-wider text-slate-400 mr-0.5',
-          text: 'Trocas:',
-        }),
-        ...upcoming.map((val, idx) =>
-          el('span', {
-            className:
-              idx === 0
-                ? 'px-1.5 py-0.5 rounded bg-[#c4a259] text-slate-950 font-black font-mono'
-                : 'px-1.5 py-0.5 rounded bg-slate-900/85 border border-slate-700/80 text-slate-300 font-mono font-semibold',
-            text: `+${val}`,
-          })
-        )
-      );
     }
 
     // Reinforcement pools & fortify mode badge inside the horizontal dock (memoized).

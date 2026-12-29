@@ -664,6 +664,23 @@ body {
   animation: warOceanWaveDrift 9s ease-in-out infinite;
 }
 
+@keyframes warToastMotionIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0) scale(0.97);
+    filter: blur(5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.war-toast-motion-in {
+  animation: warToastMotionIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .phase-backdrop-anim,
   .phase-card-motion-blur,
@@ -677,7 +694,8 @@ body {
   .phase-pill-active,
   .die3d-toss-bounce,
   .die3d-shadow-bounce,
-  .war-svg-waves-anim {
+  .war-svg-waves-anim,
+  .war-toast-motion-in {
     animation: none !important;
   }
   .btn-tactical-sheen::after,

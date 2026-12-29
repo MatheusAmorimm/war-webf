@@ -21,7 +21,8 @@ interface AnimatedShip {
 interface AnimatedPlane {
   readonly root: THREE.Group;
   readonly shadow: THREE.Mesh;
-  readonly contrail: THREE.Mesh;
+  readonly contrailL: THREE.Mesh;
+  readonly contrailR: THREE.Mesh;
   readonly propLeft: THREE.Mesh;
   readonly propRight: THREE.Mesh;
   readonly curve: THREE.CatmullRomCurve3;
@@ -41,6 +42,7 @@ interface SharedMaterials {
   readonly tailMat: THREE.MeshStandardMaterial;
   readonly propMat: THREE.MeshBasicMaterial;
   readonly contrailMat: THREE.MeshBasicMaterial;
+  readonly shipShadowMat: THREE.MeshBasicMaterial;
   readonly shadowMat: THREE.MeshBasicMaterial;
 }
 
@@ -52,6 +54,7 @@ interface SharedGeometries {
   readonly funnelGeo: THREE.CylinderGeometry;
   readonly mastGeo: THREE.CylinderGeometry;
   readonly wakeGeo: THREE.PlaneGeometry;
+  readonly shipShadowGeo: THREE.PlaneGeometry;
   readonly fuselageGeo: THREE.CylinderGeometry;
   readonly noseGeo: THREE.ConeGeometry;
   readonly wingGeo: THREE.ExtrudeGeometry;
@@ -97,6 +100,9 @@ function createSharedGeometries(): SharedGeometries {
   const wakeGeo = new THREE.PlaneGeometry(1.15, 2.5);
   wakeGeo.rotateX(-Math.PI / 2);
 
+  const shipShadowGeo = new THREE.PlaneGeometry(1.25, 2.45);
+  shipShadowGeo.rotateX(-Math.PI / 2);
+
   // Airplane fuselage aligned along +Z (nose forward).
   const fuselageGeo = new THREE.CylinderGeometry(0.11, 0.16, 1.55, 8);
   fuselageGeo.rotateX(Math.PI / 2);
@@ -140,10 +146,10 @@ function createSharedGeometries(): SharedGeometries {
   nacelleGeo.rotateX(Math.PI / 2);
 
   const propGeo = new THREE.CircleGeometry(0.13, 8);
-  const contrailGeo = new THREE.PlaneGeometry(0.09, 3.2);
+  const contrailGeo = new THREE.PlaneGeometry(0.065, 3.6);
   contrailGeo.rotateX(-Math.PI / 2);
 
-  const shadowGeo = new THREE.PlaneGeometry(2.1, 1.55);
+  const shadowGeo = new THREE.PlaneGeometry(2.65, 2.25);
   shadowGeo.rotateX(-Math.PI / 2);
 
   return {
@@ -154,6 +160,7 @@ function createSharedGeometries(): SharedGeometries {
     funnelGeo,
     mastGeo,
     wakeGeo,
+    shipShadowGeo,
     fuselageGeo,
     noseGeo,
     wingGeo,
@@ -196,10 +203,14 @@ function buildShip(
   mast.position.set(0, 0.72, -0.12);
 
   const wake = new THREE.Mesh(geo.wakeGeo, wakeMat);
-  wake.position.set(0, -0.02, -1.78);
+  wake.position.set(0, 0.015, -1.78);
   wake.renderOrder = 1;
 
-  root.add(wake, keel, hull, bridge, upper, funnel, mast);
+  const contactShadow = new THREE.Mesh(geo.shipShadowGeo, mat.shipShadowMat);
+  contactShadow.position.set(-0.22, -0.01, -0.2);
+  contactShadow.renderOrder = 0;
+
+  root.add(contactShadow, wake, keel, hull, bridge, upper, funnel, mast);
   return { root, wake };
 }
 
@@ -210,7 +221,8 @@ function buildPlane(
 ): {
   root: THREE.Group;
   shadow: THREE.Mesh;
-  contrail: THREE.Mesh;
+  contrailL: THREE.Mesh;
+  contrailR: THREE.Mesh;
   propLeft: THREE.Mesh;
   propRight: THREE.Mesh;
 } {
@@ -244,17 +256,60 @@ function buildPlane(
   const propRight = new THREE.Mesh(geo.propGeo, mat.propMat);
   propRight.position.set(0.46, -0.05, 0.25);
 
-  const contrail = new THREE.Mesh(geo.contrailGeo, mat.contrailMat);
-  contrail.position.set(0, 0, -2.35);
-  contrail.renderOrder = 2;
+  const contrailL = new THREE.Mesh(geo.contrailGeo, mat.contrailMat);
+  contrailL.position.set(-0.46, -0.02, -2.05);
+  contrailL.renderOrder = 2;
+  const contrailR = new THREE.Mesh(geo.contrailGeo, mat.contrailMat);
+  contrailR.position.set(0.46, -0.02, -2.05);
+  contrailR.renderOrder = 2;
 
-  root.add(fuselage, nose, wing, tailWing, fin, stripe, nacelleL, nacelleR, propLeft, propRight, contrail);
+  root.add(fuselage, nose, wing, tailWing, fin, stripe, nacelleL, nacelleR, propLeft, propRight, contrailL, contrailR);
 
   const shadow = new THREE.Mesh(geo.shadowGeo, mat.shadowMat);
   shadow.scale.setScalar(scale);
   shadow.renderOrder = 1;
 
-  return { root, shadow, contrail, propLeft, propRight };
+  return { root, shadow, contrailL, contrailR, propLeft, propRight };
+}
+
+function createPlaneShadowTexture(): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.save();
+  ctx.translate(64, 64);
+  ctx.filter = 'blur(4px)';
+  ctx.fillStyle = 'rgba(2, 8, 18, 0.9)';
+  ctx.beginPath();
+  // Nose pointing toward -Y (maps to +Z in world after rotateX(-PI/2)).
+  ctx.moveTo(0, -48);
+  ctx.lineTo(8, -14);
+  ctx.lineTo(52, 8);
+  ctx.lineTo(50, 18);
+  ctx.lineTo(8, 6);
+  ctx.lineTo(7, 30);
+  ctx.lineTo(24, 42);
+  ctx.lineTo(22, 48);
+  ctx.lineTo(0, 42);
+  ctx.lineTo(-22, 48);
+  ctx.lineTo(-24, 42);
+  ctx.lineTo(-7, 30);
+  ctx.lineTo(-8, 6);
+  ctx.lineTo(-50, 18);
+  ctx.lineTo(-52, 8);
+  ctx.lineTo(-8, -14);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function createWakeTexture(): THREE.Texture | null {
@@ -296,6 +351,30 @@ function createWakeTexture(): THREE.Texture | null {
   return tex;
 }
 
+function createShipShadowTexture(): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 64, 128);
+  const grad = ctx.createRadialGradient(32, 64, 4, 32, 64, 30);
+  grad.addColorStop(0, 'rgba(2, 8, 18, 0.72)');
+  grad.addColorStop(1, 'rgba(2, 8, 18, 0)');
+  ctx.save();
+  ctx.translate(32, 64);
+  ctx.scale(0.85, 1.85);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, 30, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function buildAmbientVehiclesLayer(): AmbientVehiclesLayer {
   const group = new THREE.Group();
   const disposables: Array<{ dispose(): void }> = [];
@@ -305,6 +384,10 @@ export function buildAmbientVehiclesLayer(): AmbientVehiclesLayer {
 
   const wakeTex = createWakeTexture();
   if (wakeTex) disposables.push(wakeTex);
+  const shipShadowTex = createShipShadowTexture();
+  if (shipShadowTex) disposables.push(shipShadowTex);
+  const planeShadowTex = createPlaneShadowTexture();
+  if (planeShadowTex) disposables.push(planeShadowTex);
 
   const mat: SharedMaterials = {
     hullMat: new THREE.MeshStandardMaterial({
@@ -356,10 +439,18 @@ export function buildAmbientVehiclesLayer(): AmbientVehiclesLayer {
       side: THREE.DoubleSide,
       depthWrite: false,
     }),
+    shipShadowMat: new THREE.MeshBasicMaterial({
+      color: '#020812',
+      map: shipShadowTex,
+      transparent: true,
+      opacity: shipShadowTex ? 0.55 : 0.24,
+      depthWrite: false,
+    }),
     shadowMat: new THREE.MeshBasicMaterial({
       color: '#020812',
+      map: planeShadowTex,
       transparent: true,
-      opacity: 0.16,
+      opacity: planeShadowTex ? 0.36 : 0.18,
       depthWrite: false,
     }),
   };
@@ -402,12 +493,13 @@ export function buildAmbientVehiclesLayer(): AmbientVehiclesLayer {
       'catmullrom',
       0.5
     );
-    const { root, shadow, contrail, propLeft, propRight } = buildPlane(geo, mat, spec.scale);
+    const { root, shadow, contrailL, contrailR, propLeft, propRight } = buildPlane(geo, mat, spec.scale);
     group.add(root, shadow);
     return {
       root,
       shadow,
-      contrail,
+      contrailL,
+      contrailR,
       propLeft,
       propRight,
       curve,
@@ -429,8 +521,8 @@ export function buildAmbientVehiclesLayer(): AmbientVehiclesLayer {
       ship.curve.getPointAt(u, pos);
       ship.curve.getTangentAt(u, tan);
 
-      const waveY = Math.sin(elapsedSec * 2.1 + ship.waveOffset) * 0.04;
-      ship.root.position.set(pos.x, -0.05 + waveY, pos.z);
+      const waveY = Math.sin(elapsedSec * 2.1 + ship.waveOffset) * 0.028;
+      ship.root.position.set(pos.x, 0.02 + waveY, pos.z);
       ship.root.rotation.set(
         Math.sin(elapsedSec * 1.8 + ship.waveOffset) * 0.045,
         Math.atan2(tan.x, tan.z),
@@ -455,14 +547,16 @@ export function buildAmbientVehiclesLayer(): AmbientVehiclesLayer {
       plane.root.position.set(pos.x, plane.altitude + bobY, pos.z);
       plane.root.rotation.set(0, Math.atan2(tan.x, tan.z), bank);
 
-      plane.shadow.position.set(pos.x - 1.15, 1.48, pos.z - 1.25);
+      plane.shadow.position.set(pos.x - 1.65, 1.16, pos.z - 1.55);
       plane.shadow.rotation.set(0, Math.atan2(tan.x, tan.z), 0);
 
       const propSpin = elapsedSec * 26 + plane.bobOffset;
       plane.propLeft.rotation.z = propSpin;
       plane.propRight.rotation.z = -propSpin;
 
-      plane.contrail.scale.z = 0.92 + Math.sin(elapsedSec * 4.2 + plane.bobOffset) * 0.1;
+      const trailScale = 0.92 + Math.sin(elapsedSec * 4.2 + plane.bobOffset) * 0.1;
+      plane.contrailL.scale.z = trailScale;
+      plane.contrailR.scale.z = trailScale;
     }
   };
 

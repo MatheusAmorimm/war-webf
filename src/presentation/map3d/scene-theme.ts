@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import type { BoardGeoData } from '@/presentation/map/geo-types';
 import { TABLE_THEME } from '@/presentation/map/palette';
-import { createBrushedBrassTextures, createWalnutWoodTextures } from './procedural-textures';
+import {
+  createBrushedBrassTextures,
+  createOceanWaterFallbackTexture,
+  createWalnutWoodTextures,
+} from './procedural-textures';
 
 export interface TableDecor {
   readonly group: THREE.Group;
@@ -39,7 +43,12 @@ function buildCoastalBathymetryTexture(
   outCanvas.height = height;
   const oCtx = outCanvas.getContext('2d');
 
-  if (!sCtx || !shCtx || !oCtx) {
+  const shadowCanvas = document.createElement('canvas');
+  shadowCanvas.width = width;
+  shadowCanvas.height = height;
+  const shdCtx = shadowCanvas.getContext('2d');
+
+  if (!sCtx || !shCtx || !oCtx || !shdCtx) {
     const fallback = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
     fallback.needsUpdate = true;
     return fallback;
@@ -86,13 +95,23 @@ function buildCoastalBathymetryTexture(
   shCtx.fill();
   shCtx.restore();
 
+  shdCtx.fillStyle = '#000000';
+  shdCtx.fillRect(0, 0, width, height);
+  shdCtx.save();
+  shdCtx.filter = 'blur(0.6px)';
+  shdCtx.fillStyle = '#ffffff';
+  traceLand(shdCtx);
+  shdCtx.fill();
+  shdCtx.restore();
+
   const sImg = sCtx.getImageData(0, 0, width, height).data;
   const shImg = shCtx.getImageData(0, 0, width, height).data;
+  const shdImg = shdCtx.getImageData(0, 0, width, height).data;
   const outImg = oCtx.createImageData(width, height);
   for (let i = 0; i < outImg.data.length; i += 4) {
     outImg.data[i] = sImg[i] ?? 0; // R = shelf depth
     outImg.data[i + 1] = shImg[i] ?? 0; // G = tight shoreline
-    outImg.data[i + 2] = 0;
+    outImg.data[i + 2] = shdImg[i] ?? 0; // B = sharp land mask for cast continent shadows
     outImg.data[i + 3] = 255;
   }
   oCtx.putImageData(outImg, 0, 0);
@@ -107,8 +126,11 @@ function buildCoastalBathymetryTexture(
   return texture;
 }
 
-// Mixed boardgame + military war table: dark walnut frame, brushed brass trim, animated ocean with waves & surf foam.
-export function buildWarTableDecor(geo: BoardGeoData): TableDecor {
+// Mixed boardgame + military war table: dark walnut frame, brushed brass trim, dual-layer textured ocean with waves & surf foam.
+export function buildWarTableDecor(
+  geo: BoardGeoData,
+  onTextureLoaded?: () => void
+): TableDecor {
   const bounds = geo.bounds;
   const group = new THREE.Group();
   const disposables: Array<{ dispose(): void }> = [];
@@ -119,24 +141,62 @@ export function buildWarTableDecor(geo: BoardGeoData): TableDecor {
   const tableH = bounds.height + padZ * 2;
 
   const coastMap = buildCoastalBathymetryTexture(geo, tableW, tableH);
-  disposables.push(coastMap);
+  const fallbackWaterTex = createOceanWaterFallbackTexture();
+  disposables.push(coastMap, fallbackWaterTex);
 
-  // Subdivided ocean surface for smooth animated wave swells (kept safely beneath territories at y=0).
-  const oceanGeo = new THREE.PlaneGeometry(tableW, tableH, 72, 40);
+  // Subdivided ocean surface for smooth animated wave swells (strictly above wooden base y=-0.46 and below territories).
+  const oceanGeo = new THREE.PlaneGeometry(tableW, tableH, 110, 64);
   oceanGeo.rotateX(-Math.PI / 2);
   const oceanUniforms = {
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(0.45, 0.78, 0.42).normalize() },
     uCameraPos: { value: new THREE.Vector3(0, 74, 58) },
     uCoastMap: { value: coastMap },
-    uDeep: { value: new THREE.Color('#041a2e') },
-    uMid: { value: new THREE.Color('#0a3b5c') },
-    uShallow: { value: new THREE.Color('#156f8f') },
-    uTurquoise: { value: new THREE.Color('#24a3b5') },
-    uFoam: { value: new THREE.Color('#d9f4ff') },
-    uGrid: { value: new THREE.Color('#2c5876') },
+    uWaterTex: { value: fallbackWaterTex as THREE.Texture },
+    uDeep: { value: new THREE.Color('#0a3659') },
+    uShallow: { value: new THREE.Color('#1c80a8') },
+    uTurquoise: { value: new THREE.Color('#2cb3c4') },
+    uFoam: { value: new THREE.Color('#e2f6ff') },
+    uGrid: { value: new THREE.Color('#4a86a8') },
     uHalfSize: { value: new THREE.Vector2(tableW / 2, tableH / 2) },
   };
+
+  let sceneDisposed = false;
+  let loadedWaterTex: THREE.Texture | null = null;
+  disposables.push({
+    dispose: () => {
+      sceneDisposed = true;
+      loadedWaterTex?.dispose();
+      loadedWaterTex = null;
+    },
+  });
+
+  if (typeof Image !== 'undefined') {
+    const loader = new THREE.TextureLoader();
+    loader.load(
+      '/images/ocean-water.jpg',
+      (tex) => {
+        if (sceneDisposed) {
+          tex.dispose();
+          return;
+        }
+        tex.wrapS = THREE.MirroredRepeatWrapping;
+        tex.wrapT = THREE.MirroredRepeatWrapping;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.anisotropy = 8;
+        tex.needsUpdate = true;
+        loadedWaterTex = tex;
+        oceanUniforms.uWaterTex.value = tex;
+        onTextureLoaded?.();
+      },
+      undefined,
+      () => {
+        // Keep procedural fallback texture if image cannot be fetched.
+      }
+    );
+  }
+
   const oceanMat = new THREE.ShaderMaterial({
     uniforms: oceanUniforms,
     vertexShader: /* glsl */ `
@@ -154,27 +214,27 @@ export function buildWarTableDecor(geo: BoardGeoData): TableDecor {
 
         // Damp wave amplitude near the wooden rails so water never clips the table frame.
         vec2 edge = abs(p / uHalfSize);
-        float edgeDamp = (1.0 - smoothstep(0.84, 1.0, edge.x)) * (1.0 - smoothstep(0.82, 1.0, edge.y));
+        float edgeDamp = (1.0 - smoothstep(0.86, 1.0, edge.x)) * (1.0 - smoothstep(0.84, 1.0, edge.y));
 
-        // Four layered directional ocean swells + analytical slopes for crisp lighting.
-        float p1 = dot(p, vec2(0.32, 0.16)) - uTime * 1.15;
-        float p2 = dot(p, vec2(-0.24, 0.34)) - uTime * 0.92;
-        float p3 = dot(p, vec2(0.54, -0.32)) + uTime * 1.45;
-        float p4 = dot(p, vec2(-0.46, -0.52)) - uTime * 1.72;
+        // Four layered directional ocean swells + analytical slopes (total max ±0.082).
+        float p1 = dot(p, vec2(0.32, 0.16)) - uTime * 1.1;
+        float p2 = dot(p, vec2(-0.22, 0.36)) - uTime * 0.88;
+        float p3 = dot(p, vec2(0.52, -0.3)) + uTime * 1.38;
+        float p4 = dot(p, vec2(-0.44, -0.5)) - uTime * 1.6;
 
-        float a1 = 0.055;
-        float a2 = 0.042;
-        float a3 = 0.025;
-        float a4 = 0.016;
+        float a1 = 0.036;
+        float a2 = 0.024;
+        float a3 = 0.014;
+        float a4 = 0.008;
 
         float h = (sin(p1) * a1 + sin(p2) * a2 + sin(p3) * a3 + sin(p4) * a4) * edgeDamp;
-        float dhdx = (cos(p1) * a1 * 0.32 + cos(p2) * a2 * -0.24 + cos(p3) * a3 * 0.54 + cos(p4) * a4 * -0.46) * edgeDamp;
-        float dhdz = (cos(p1) * a1 * 0.16 + cos(p2) * a2 * 0.34 + cos(p3) * a3 * -0.32 + cos(p4) * a4 * -0.52) * edgeDamp;
+        float dhdx = (cos(p1) * a1 * 0.32 + cos(p2) * a2 * -0.22 + cos(p3) * a3 * 0.52 + cos(p4) * a4 * -0.44) * edgeDamp;
+        float dhdz = (cos(p1) * a1 * 0.16 + cos(p2) * a2 * 0.36 + cos(p3) * a3 * -0.3 + cos(p4) * a4 * -0.5) * edgeDamp;
 
         worldPos.y += h;
         vWorldPos = worldPos.xyz;
         vWaveHeight = h;
-        vWaveNormal = normalize(vec3(-dhdx * 2.2, 1.0, -dhdz * 2.2));
+        vWaveNormal = normalize(vec3(-dhdx * 2.8, 1.0, -dhdz * 2.8));
 
         gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
@@ -184,8 +244,8 @@ export function buildWarTableDecor(geo: BoardGeoData): TableDecor {
       uniform vec3 uSunDir;
       uniform vec3 uCameraPos;
       uniform sampler2D uCoastMap;
+      uniform sampler2D uWaterTex;
       uniform vec3 uDeep;
-      uniform vec3 uMid;
       uniform vec3 uShallow;
       uniform vec3 uTurquoise;
       uniform vec3 uFoam;
@@ -196,107 +256,102 @@ export function buildWarTableDecor(geo: BoardGeoData): TableDecor {
       varying vec3 vWaveNormal;
       varying vec2 vTableUv;
 
-      float hash21(vec2 p) {
-        p = fract(p * vec2(123.34, 456.21));
-        p += dot(p, p + 45.32);
-        return fract(p.x * p.y);
-      }
-
-      float vnoise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        float a = hash21(i);
-        float b = hash21(i + vec2(1.0, 0.0));
-        float c = hash21(i + vec2(0.0, 1.0));
-        float d = hash21(i + vec2(1.0, 1.0));
-        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-      }
-
-      float fbm(vec2 p) {
-        float val = 0.0;
-        float amp = 0.52;
-        for (int i = 0; i < 3; i++) {
-          val += vnoise(p) * amp;
-          p = p * 2.07 + vec2(11.3, 5.7);
-          amp *= 0.48;
-        }
-        return val;
+      float lum(vec3 c) {
+        return dot(c, vec3(0.299, 0.587, 0.114));
       }
 
       void main() {
         vec2 xz = vWorldPos.xz;
         vec2 uv = xz / uHalfSize;
 
-        // Sample coastal bathymetry mask (R = wide turquoise shelf, G = tight shoreline).
-        vec2 coast = texture2D(uCoastMap, clamp(vTableUv, 0.0, 1.0)).rg;
+        // Sample coastal bathymetry & land silhouette mask (R = shelf, G = shore, B = land).
+        vec3 coast = texture2D(uCoastMap, clamp(vTableUv, 0.0, 1.0)).rgb;
         float shelf = smoothstep(0.04, 0.65, coast.r);
         float shore = smoothstep(0.08, 0.72, coast.g);
 
-        // Layered cross-scrolling micro-ripples for lively water surface normals & caustics.
-        float rA = fbm(xz * 0.28 + vec2(uTime * 0.14, uTime * 0.08));
-        float rB = fbm(xz * 0.44 + vec2(-uTime * 0.11, uTime * 0.15) + vec2(19.2, 7.4));
-        float rAx = fbm(xz * 0.28 + vec2(0.18 + uTime * 0.14, uTime * 0.08));
-        float rAz = fbm(xz * 0.28 + vec2(uTime * 0.14, 0.18 + uTime * 0.08));
-        float rippleCombined = rA * 0.52 + rB * 0.48;
+        // Projected continent shadow cast onto neighboring ocean water away from the sun.
+        vec2 sunStep = vec2(uSunDir.x, uSunDir.z) * vec2(0.015, 0.024);
+        float shNear = texture2D(uCoastMap, clamp(vTableUv + sunStep * 0.6, 0.0, 1.0)).b;
+        float shFar = texture2D(uCoastMap, clamp(vTableUv + sunStep * 1.15, 0.0, 1.0)).b;
+        float overWater = 1.0 - smoothstep(0.45, 0.85, coast.b);
+        float continentShadow = clamp((shNear * 0.62 + shFar * 0.38) * overWater, 0.0, 1.0);
 
-        vec3 microOffset = vec3((rA - rAx) * 0.58, 0.0, (rA - rAz) * 0.58);
-        vec3 N = normalize(vWaveNormal + microOffset);
+        // Dual rotated, cross-scrolling ocean water texture layers to eliminate repetition.
+        vec2 uvA = xz * 0.052 + vec2(uTime * 0.011, uTime * 0.006);
+        mat2 rotB = mat2(0.9205, -0.3907, 0.3907, 0.9205); // ~23° rotation
+        vec2 uvB = (rotB * xz) * 0.037 + vec2(-uTime * 0.008, uTime * 0.0095) + vec2(0.37, 0.61);
+
+        vec3 texA = texture2D(uWaterTex, uvA).rgb;
+        vec3 texB = texture2D(uWaterTex, uvB).rgb;
+        vec3 waterTex = mix(texA, texB, 0.44);
+
+        // Derive bump normal directly from luminance gradients of both texture layers.
+        float eps = 0.006;
+        float lA = lum(texA);
+        float lAx = lum(texture2D(uWaterTex, uvA + vec2(eps, 0.0)).rgb);
+        float lAy = lum(texture2D(uWaterTex, uvA + vec2(0.0, eps)).rgb);
+        float lB = lum(texB);
+        float lBx = lum(texture2D(uWaterTex, uvB + vec2(eps, 0.0)).rgb);
+        float lBy = lum(texture2D(uWaterTex, uvB + vec2(0.0, eps)).rgb);
+
+        vec3 texNormalOffset = vec3(
+          ((lA - lAx) * 0.65 + (lB - lBx) * 0.45) * 4.2,
+          0.0,
+          ((lA - lAy) * 0.65 + (lB - lBy) * 0.45) * 4.2
+        );
+        vec3 N = normalize(vWaveNormal + texNormalOffset);
         vec3 V = normalize(uCameraPos - vWorldPos);
         vec3 H = normalize(uSunDir + V);
 
-        // Rich ocean depth gradient transitioning to glowing turquoise along continental shelves.
-        float vignette = smoothstep(0.0, 1.28, length(uv * vec2(0.84, 1.04)));
-        vec3 base = mix(uMid, uDeep, vignette);
-        float swellMask = smoothstep(-0.08, 0.11, vWaveHeight);
-        vec3 col = mix(base, uShallow, swellMask * 0.36);
-        col = mix(col, uShallow, shelf * 0.55);
-        col = mix(col, uTurquoise, smoothstep(0.18, 0.85, shelf) * 0.58);
+        // Start from rich textured nautical water with soft depth vignette (never near-black).
+        float vignette = smoothstep(0.0, 1.48, length(uv * vec2(0.84, 1.04))) * 0.42;
+        vec3 col = mix(waterTex * 1.12, uDeep, vignette);
 
-        // Sunlit underwater caustics intensified in shallow coastal waters.
-        float caustics = smoothstep(0.54, 0.90, rippleCombined);
-        col = mix(col, vec3(0.45, 0.86, 0.96), caustics * (0.14 + shelf * 0.22));
+        // Lift wave swells softly & transition toward luminous turquoise along coastal shelves.
+        float swellMask = smoothstep(-0.05, 0.065, vWaveHeight);
+        col = mix(col, mix(col, uShallow, 0.48), swellMask * 0.42);
+        col = mix(col, uShallow * (0.72 + lA * 0.56), shelf * 0.48);
+        col = mix(col, uTurquoise * (0.78 + lB * 0.44), smoothstep(0.18, 0.85, shelf) * 0.46);
 
         // Animated shoreline surf rings pulsing softly along every coastline and island.
-        float surfWave = sin(shore * 24.0 - uTime * 2.4 + rA * 2.2) * 0.5 + 0.5;
+        float surfWave = sin(shore * 22.0 - uTime * 2.2 + lA * 4.0) * 0.5 + 0.5;
         float surfBand = smoothstep(0.06, 0.28, shore) * (1.0 - smoothstep(0.68, 0.95, shore));
-        float surfFoam = surfBand * smoothstep(0.46, 0.92, surfWave);
-        float tightEdgeFoam = smoothstep(0.32, 0.62, shore) * smoothstep(0.38, 0.82, rB);
-        col = mix(col, uFoam, clamp(surfFoam * 0.62 + tightEdgeFoam * 0.42, 0.0, 0.82));
+        float surfFoam = surfBand * smoothstep(0.48, 0.92, surfWave);
+        float tightEdgeFoam = smoothstep(0.34, 0.64, shore) * smoothstep(0.36, 0.72, lB);
+        col = mix(col, uFoam, clamp(surfFoam * 0.56 + tightEdgeFoam * 0.36, 0.0, 0.76));
 
-        // Subtle whitecap foam on the highest open-ocean wave crests.
-        float whitecap = smoothstep(0.055, 0.125, vWaveHeight) * smoothstep(0.58, 0.86, rippleCombined);
-        col = mix(col, uFoam, whitecap * 0.38);
+        // Darken ocean water beneath projected continent cliff shadows.
+        col *= 1.0 - continentShadow * 0.5;
 
-        // Fresnel sky sheen + crisp Blinn-Phong sunlit specular glints dancing on wave crests.
-        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.6);
-        col = mix(col, vec3(0.52, 0.80, 0.96), fresnel * 0.34);
-        float specBroad = pow(max(dot(N, H), 0.0), 28.0);
-        float specCrisp = pow(max(dot(N, H), 0.0), 110.0);
-        col += vec3(0.85, 0.95, 1.0) * (specBroad * 0.16 + specCrisp * 0.48);
+        // Fresnel sky sheen + crisp Blinn-Phong sunlit specular glints (attenuated inside shadow).
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.3);
+        col = mix(col, vec3(0.56, 0.84, 0.98), fresnel * 0.26 * (1.0 - continentShadow * 0.55));
+        float specBroad = pow(max(dot(N, H), 0.0), 26.0);
+        float specCrisp = pow(max(dot(N, H), 0.0), 96.0);
+        col += vec3(0.9, 0.97, 1.0) * (specBroad * 0.14 + specCrisp * 0.48) * (1.0 - continentShadow * 0.85);
 
-        // Subtle nautical latitude/longitude graticule (kept delicate beneath the waves).
+        // Subtle nautical latitude/longitude graticule.
         vec2 gridCoord = abs(fract(xz / 10.0 - 0.5) - 0.5) / fwidth(xz / 10.0);
         float line = 1.0 - min(min(gridCoord.x, gridCoord.y), 1.0);
-        col = mix(col, uGrid, line * 0.16);
+        col = mix(col, uGrid, line * 0.14);
 
         // Equator & prime meridian faint cartographic accents.
         float axisX = smoothstep(0.14, 0.02, abs(xz.x));
         float axisZ = smoothstep(0.14, 0.02, abs(xz.y));
-        col = mix(col, uShallow, max(axisX, axisZ) * 0.24);
+        col = mix(col, uShallow, max(axisX, axisZ) * 0.2);
 
         // Faint compass-rose rhumb lines radiating from center.
         float dist = length(xz);
         float angle = atan(xz.y, xz.x);
         float rhumb = smoothstep(0.015, 0.002, abs(sin(angle * 4.0))) * smoothstep(5.0, 12.0, dist) * (1.0 - smoothstep(28.0, 62.0, dist));
-        col = mix(col, vec3(0.62, 0.88, 0.98), rhumb * 0.1);
+        col = mix(col, vec3(0.62, 0.88, 0.98), rhumb * 0.09);
 
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
-  oceanMesh.position.y = -0.18;
+  oceanMesh.position.y = -0.08;
   oceanMesh.receiveShadow = true;
   group.add(oceanMesh);
   disposables.push(oceanGeo, oceanMat);
@@ -306,8 +361,8 @@ export function buildWarTableDecor(geo: BoardGeoData): TableDecor {
   const brassTex = createBrushedBrassTextures();
   disposables.push(walnut.map, walnut.bumpMap, brassTex.roughnessMap, brassTex.bumpMap);
 
-  // Dark walnut wood war-table base under the ocean.
-  const baseGeo = new THREE.BoxGeometry(tableW + 4.4, 2.2, tableH + 4.4);
+  // Dark walnut wood war-table base safely below all wave troughs (top face at y = -0.46).
+  const baseGeo = new THREE.BoxGeometry(tableW + 4.4, 2.0, tableH + 4.4);
   const baseMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color('#c8b099'),
     map: walnut.map,
@@ -317,7 +372,7 @@ export function buildWarTableDecor(geo: BoardGeoData): TableDecor {
     metalness: 0.08,
   });
   const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-  baseMesh.position.y = -1.32;
+  baseMesh.position.y = -1.46;
   baseMesh.receiveShadow = true;
   group.add(baseMesh);
   disposables.push(baseGeo, baseMat);
@@ -399,7 +454,9 @@ export function buildTableLighting(): THREE.Group {
   key.shadow.camera.right = d;
   key.shadow.camera.top = d * 0.65;
   key.shadow.camera.bottom = -d * 0.65;
-  key.shadow.bias = -0.0006;
+  key.shadow.radius = 2.6;
+  key.shadow.bias = -0.0004;
+  key.shadow.normalBias = 0.03;
   lights.add(key);
 
   const rim = new THREE.DirectionalLight('#7cc0ea', 0.45);

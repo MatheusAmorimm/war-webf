@@ -142,13 +142,70 @@ function buildRibbonBorderGeometry(
   return geo;
 }
 
-export function buildTerritoryLayer(geo: BoardGeoData): TerritoryLayer {
+export function buildTerritoryLayer(
+  geo: BoardGeoData,
+  onTextureLoaded?: () => void
+): TerritoryLayer {
   const group = new THREE.Group();
   const pickMeshes: THREE.Mesh[] = [];
   const entries = {} as Record<TerritoryId, TerritoryMeshEntry>;
   const disposables: Array<{ dispose(): void }> = [];
   const linen = createTerritoryLinenTextures();
   disposables.push(linen.map, linen.bumpMap);
+
+  const materialsToUpgrade: THREE.MeshStandardMaterial[] = [];
+  let layerDisposed = false;
+  let loadedTerrainMap: THREE.Texture | null = null;
+  let loadedTerrainBump: THREE.Texture | null = null;
+  disposables.push({
+    dispose: () => {
+      layerDisposed = true;
+      loadedTerrainMap?.dispose();
+      loadedTerrainBump?.dispose();
+      loadedTerrainMap = null;
+      loadedTerrainBump = null;
+    },
+  });
+
+  if (typeof Image !== 'undefined') {
+    const loader = new THREE.TextureLoader();
+    loader.load(
+      '/images/continent-terrain.jpg',
+      (tex) => {
+        if (layerDisposed) {
+          tex.dispose();
+          return;
+        }
+        tex.wrapS = THREE.MirroredRepeatWrapping;
+        tex.wrapT = THREE.MirroredRepeatWrapping;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.anisotropy = 8;
+        tex.repeat.set(0.055, 0.055);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+
+        const bump = tex.clone();
+        bump.colorSpace = THREE.NoColorSpace;
+        bump.needsUpdate = true;
+
+        loadedTerrainMap = tex;
+        loadedTerrainBump = bump;
+
+        for (const mat of materialsToUpgrade) {
+          mat.map = tex;
+          mat.bumpMap = bump;
+          mat.bumpScale = 0.28;
+          mat.needsUpdate = true;
+        }
+        onTextureLoaded?.();
+      },
+      undefined,
+      () => {
+        // Keep procedural linen texture if terrain image cannot be fetched.
+      }
+    );
+  }
 
   for (const territory of CLASSIC_BOARD.territories) {
     const mp = geo.territories[territory.id];
@@ -167,6 +224,7 @@ export function buildTerritoryLayer(geo: BoardGeoData): TerritoryLayer {
       emissive: new THREE.Color('#000000'),
       emissiveIntensity: 0,
     });
+    materialsToUpgrade.push(material);
     // Crisp, clean black borders on every territory (never visually cluttered).
     const borderMaterial = new THREE.MeshBasicMaterial({
       color: new THREE.Color('#0b0f14'),

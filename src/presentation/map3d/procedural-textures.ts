@@ -217,3 +217,35 @@ export function createTokenMetalBumpTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+// Lightweight tiled deep-blue ripple fallback displayed immediately before /images/ocean-water.jpg loads.
+export function createOceanWaterFallbackTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const rng = createSeededRandom(2026);
+  const { canvas, ctx } = makeCanvas(size);
+
+  ctx.fillStyle = '#125680';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let y = 0; y < size; y += 2) {
+    const wave = Math.sin((y / size) * Math.PI * 6) * 0.5 + Math.cos((y / size) * Math.PI * 10) * 0.5;
+    const tone = Math.round(wave * 10 + (rng() - 0.5) * 8);
+    ctx.fillStyle = `rgb(${Math.max(0, 18 + tone)},${Math.max(0, 88 + tone)},${Math.max(0, 130 + tone)})`;
+    ctx.fillRect(0, y, size, 2);
+  }
+
+  for (let i = 0; i < 140; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const w = 8 + rng() * 20;
+    ctx.fillStyle = `rgba(92, 186, 222, ${0.08 + rng() * 0.14})`;
+    ctx.fillRect(x, y, w, 1.5);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.MirroredRepeatWrapping;
+  texture.wrapT = THREE.MirroredRepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+

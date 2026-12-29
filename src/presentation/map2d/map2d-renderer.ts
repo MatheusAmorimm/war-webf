@@ -62,6 +62,7 @@ export class Map2DRenderer implements MapRendererPort {
   private readonly badgeBgById = new Map<TerritoryId, SVGCircleElement>();
   private readonly badgeTxtById = new Map<TerritoryId, SVGTextElement>();
   private oceanRect: SVGRectElement | null = null;
+  private oceanTexRect: SVGRectElement | null = null;
   private ambientShipsGroup: SVGGElement | null = null;
   private ambientPlanesGroup: SVGGElement | null = null;
   private readonly pointerListeners = new Set<
@@ -105,6 +106,18 @@ export class Map2DRenderer implements MapRendererPort {
     // Procedural SVG definitions: nautical ocean grid, linen weave overlay, and tactile continent drop shadow.
     const defs = document.createElementNS(SVG_NS, 'defs');
 
+    const oceanTexPattern = document.createElementNS(SVG_NS, 'pattern');
+    oceanTexPattern.setAttribute('id', 'war-2d-ocean-tex');
+    oceanTexPattern.setAttribute('width', '24');
+    oceanTexPattern.setAttribute('height', '24');
+    oceanTexPattern.setAttribute('patternUnits', 'userSpaceOnUse');
+    const oceanTexImg = document.createElementNS(SVG_NS, 'image');
+    oceanTexImg.setAttribute('href', '/images/ocean-water.jpg');
+    oceanTexImg.setAttribute('width', '24');
+    oceanTexImg.setAttribute('height', '24');
+    oceanTexImg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+    oceanTexPattern.appendChild(oceanTexImg);
+
     const oceanPattern = document.createElementNS(SVG_NS, 'pattern');
     oceanPattern.setAttribute('id', 'war-2d-ocean-grid');
     oceanPattern.setAttribute('width', '8');
@@ -129,6 +142,18 @@ export class Map2DRenderer implements MapRendererPort {
     wavePath.setAttribute('stroke-width', '0.18');
     wavePath.setAttribute('stroke-opacity', '0.18');
     oceanPattern.append(gridPath, gridDot, wavePath);
+
+    const terrainTexPattern = document.createElementNS(SVG_NS, 'pattern');
+    terrainTexPattern.setAttribute('id', 'war-2d-terrain-tex');
+    terrainTexPattern.setAttribute('width', '22');
+    terrainTexPattern.setAttribute('height', '22');
+    terrainTexPattern.setAttribute('patternUnits', 'userSpaceOnUse');
+    const terrainTexImg = document.createElementNS(SVG_NS, 'image');
+    terrainTexImg.setAttribute('href', '/images/continent-terrain.jpg');
+    terrainTexImg.setAttribute('width', '22');
+    terrainTexImg.setAttribute('height', '22');
+    terrainTexImg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+    terrainTexPattern.appendChild(terrainTexImg);
 
     const linenPattern = document.createElementNS(SVG_NS, 'pattern');
     linenPattern.setAttribute('id', 'war-2d-linen-overlay');
@@ -224,12 +249,23 @@ export class Map2DRenderer implements MapRendererPort {
     blurNode.setAttribute('stdDeviation', '0.58');
     focusBlur.appendChild(blurNode);
 
-    defs.append(oceanPattern, oceanWavePattern, linenPattern, landShadow, focusBlur);
+    defs.append(oceanTexPattern, oceanPattern, oceanWavePattern, terrainTexPattern, linenPattern, landShadow, focusBlur);
     svg.appendChild(defs);
 
     const panGroup = document.createElementNS(SVG_NS, 'g');
     this.panGroup = panGroup;
     svg.appendChild(panGroup);
+
+    const oceanTexRect = document.createElementNS(SVG_NS, 'rect');
+    oceanTexRect.setAttribute('x', String(vbX));
+    oceanTexRect.setAttribute('y', String(vbY));
+    oceanTexRect.setAttribute('width', String(vbW));
+    oceanTexRect.setAttribute('height', String(vbH));
+    oceanTexRect.setAttribute('fill', 'url(#war-2d-ocean-tex)');
+    oceanTexRect.setAttribute('opacity', '0.62');
+    oceanTexRect.setAttribute('pointer-events', 'none');
+    this.oceanTexRect = oceanTexRect;
+    panGroup.appendChild(oceanTexRect);
 
     const oceanRect = document.createElementNS(SVG_NS, 'rect');
     oceanRect.setAttribute('x', String(vbX));
@@ -401,8 +437,9 @@ export class Map2DRenderer implements MapRendererPort {
 
       const overlay = document.createElementNS(SVG_NS, 'path');
       overlay.setAttribute('d', d);
-      overlay.setAttribute('fill', 'url(#war-2d-linen-overlay)');
-      overlay.setAttribute('opacity', '0.45');
+      overlay.setAttribute('fill', 'url(#war-2d-terrain-tex)');
+      overlay.setAttribute('opacity', '0.46');
+      overlay.style.mixBlendMode = 'multiply';
       linenOverlayGroup.appendChild(overlay);
       this.overlayById.set(territory.id, overlay);
     }
@@ -541,6 +578,8 @@ export class Map2DRenderer implements MapRendererPort {
     const focusedContinent: ContinentId | null = view.focusedContinentId ?? null;
     if (this.oceanRect) {
       if (focusedContinent) {
+        this.oceanTexRect?.setAttribute('filter', 'url(#war-2d-focus-blur)');
+        this.oceanTexRect?.setAttribute('opacity', '0.26');
         this.oceanRect.setAttribute('filter', 'url(#war-2d-focus-blur)');
         this.oceanRect.setAttribute('opacity', '0.42');
         this.ambientShipsGroup?.setAttribute('filter', 'url(#war-2d-focus-blur)');
@@ -548,6 +587,8 @@ export class Map2DRenderer implements MapRendererPort {
         this.ambientPlanesGroup?.setAttribute('filter', 'url(#war-2d-focus-blur)');
         this.ambientPlanesGroup?.setAttribute('opacity', '0.28');
       } else {
+        this.oceanTexRect?.removeAttribute('filter');
+        this.oceanTexRect?.setAttribute('opacity', '0.62');
         this.oceanRect.removeAttribute('filter');
         this.oceanRect.setAttribute('opacity', '1');
         this.ambientShipsGroup?.removeAttribute('filter');
@@ -580,7 +621,7 @@ export class Map2DRenderer implements MapRendererPort {
         path.setAttribute('opacity', '0.32');
         path.style.filter = '';
         overlay?.setAttribute('filter', 'url(#war-2d-focus-blur)');
-        overlay?.setAttribute('opacity', '0.12');
+        overlay?.setAttribute('opacity', '0.16');
         label?.setAttribute('filter', 'url(#war-2d-focus-blur)');
         label?.setAttribute('opacity', '0.28');
         bg.setAttribute('filter', 'url(#war-2d-focus-blur)');
@@ -598,7 +639,7 @@ export class Map2DRenderer implements MapRendererPort {
               ? 'brightness(1.16)'
               : '';
         overlay?.removeAttribute('filter');
-        overlay?.setAttribute('opacity', '0.45');
+        overlay?.setAttribute('opacity', '0.46');
         label?.removeAttribute('filter');
         label?.setAttribute('opacity', '1');
         bg.removeAttribute('filter');
@@ -729,6 +770,7 @@ export class Map2DRenderer implements MapRendererPort {
     this.badgeBgById.clear();
     this.badgeTxtById.clear();
     this.oceanRect = null;
+    this.oceanTexRect = null;
     this.ambientShipsGroup = null;
     this.ambientPlanesGroup = null;
     this.pointerListeners.clear();
