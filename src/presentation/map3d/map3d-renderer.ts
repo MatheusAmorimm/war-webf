@@ -13,6 +13,7 @@ import type {
 import { loadBoardGeoAssets } from '@/presentation/map/geo-loader';
 import type { BoardGeoData, BoardMetaData } from '@/presentation/map/geo-types';
 import { ARMY_PALETTE, TABLE_THEME } from '@/presentation/map/palette';
+import { buildAmbientVehiclesLayer } from './ambient-vehicles';
 import { buildArmyTokensLayer, type ArmyTokensLayer } from './army-tokens';
 import { buildTableLighting, buildWarTableDecor } from './scene-theme';
 import { buildSeaRoutesLayer } from './sea-routes';
@@ -67,6 +68,7 @@ export class Map3DRenderer implements MapRendererPort {
   private effectsGroup: THREE.Group | null = null;
   private readonly oceanBgColor = new THREE.Color('#041a2e');
   private updateOcean: ((elapsedSec: number, cameraPos: THREE.Vector3) => void) | null = null;
+  private updateAmbientVehicles: ((elapsedSec: number) => void) | null = null;
   private oceanStartAt = 0;
   private oceanIdleTimer: number | null = null;
   private reducedMotion = false;
@@ -192,17 +194,23 @@ export class Map3DRenderer implements MapRendererPort {
 
     const decor = buildWarTableDecor(geo);
     const seaRoutes = buildSeaRoutesLayer(meta, geo.bounds);
-    decor.group.add(seaRoutes.group);
+    const ambientVehicles = buildAmbientVehiclesLayer();
+    decor.group.add(seaRoutes.group, ambientVehicles.group);
     scene.add(decor.group);
     this.decorGroup = decor.group;
     this.updateOcean = decor.updateOcean;
+    this.updateAmbientVehicles = ambientVehicles.update;
     this.oceanStartAt = performance.now();
     this.reducedMotion = Boolean(
       typeof window !== 'undefined' &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     );
     document.addEventListener('visibilitychange', this.onVisibilityChange);
-    this.disposables.push(...decor.disposables, ...seaRoutes.disposables);
+    this.disposables.push(
+      ...decor.disposables,
+      ...seaRoutes.disposables,
+      ...ambientVehicles.disposables
+    );
 
     const territoryLayer = buildTerritoryLayer(geo);
     scene.add(territoryLayer.group);
@@ -427,6 +435,7 @@ export class Map3DRenderer implements MapRendererPort {
     }
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.updateOcean = null;
+    this.updateAmbientVehicles = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
 
@@ -627,6 +636,7 @@ export class Map3DRenderer implements MapRendererPort {
     const now = performance.now();
     const oceanElapsedSec = this.reducedMotion ? 0 : (now - this.oceanStartAt) * 0.001;
     this.updateOcean?.(oceanElapsedSec, this.camera.position);
+    this.updateAmbientVehicles?.(oceanElapsedSec);
 
     if (this.territoryLayer && this.lastView) {
       let liftChanged = false;

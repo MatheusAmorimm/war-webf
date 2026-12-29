@@ -7,6 +7,7 @@ import type {
   TerritoryPointerKind,
   Unsubscribe,
 } from '@/application/ports/map-renderer-port';
+import { PLANE_ROUTES, SHIP_ROUTES } from '@/presentation/map/ambient-routes';
 import { loadBoardGeoAssets } from '@/presentation/map/geo-loader';
 import type { BoardGeoData, BoardMetaData, MultiPolygon2D } from '@/presentation/map/geo-types';
 import { ARMY_PALETTE, TABLE_THEME } from '@/presentation/map/palette';
@@ -27,6 +28,26 @@ function multiPolygonToPath(mp: MultiPolygon2D): string {
   return parts.join(' ');
 }
 
+function closedLoopToSvgPath(points: readonly (readonly [number, number])[]): string {
+  const n = points.length;
+  const first = points[0];
+  const last = points[n - 1];
+  if (n < 3 || !first || !last) return '';
+  const startX = (last[0] + first[0]) / 2;
+  const startY = (last[1] + first[1]) / 2;
+  const parts: string[] = [`M${startX.toFixed(2)},${startY.toFixed(2)}`];
+  for (let i = 0; i < n; i++) {
+    const curr = points[i];
+    const next = points[(i + 1) % n];
+    if (!curr || !next) continue;
+    const midX = (curr[0] + next[0]) / 2;
+    const midY = (curr[1] + next[1]) / 2;
+    parts.push(`Q${curr[0].toFixed(2)},${curr[1].toFixed(2)} ${midX.toFixed(2)},${midY.toFixed(2)}`);
+  }
+  parts.push('Z');
+  return parts.join(' ');
+}
+
 // 2D SVG fallback using the exact same Natural Earth board.geo.json + pan/zoom (fixes BUG-07).
 export class Map2DRenderer implements MapRendererPort {
   private container: HTMLElement | null = null;
@@ -41,6 +62,8 @@ export class Map2DRenderer implements MapRendererPort {
   private readonly badgeBgById = new Map<TerritoryId, SVGCircleElement>();
   private readonly badgeTxtById = new Map<TerritoryId, SVGTextElement>();
   private oceanRect: SVGRectElement | null = null;
+  private ambientShipsGroup: SVGGElement | null = null;
+  private ambientPlanesGroup: SVGGElement | null = null;
   private readonly pointerListeners = new Set<
     (event: {
       readonly id: TerritoryId;
@@ -285,6 +308,70 @@ export class Map2DRenderer implements MapRendererPort {
     }
     panGroup.appendChild(routesGroup);
 
+    const reducedMotion = Boolean(
+      typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    );
+
+    // Decorative animated ships cruising open-ocean lanes beneath territory borders.
+    const ambientShipsGroup = document.createElementNS(SVG_NS, 'g');
+    ambientShipsGroup.setAttribute('pointer-events', 'none');
+    ambientShipsGroup.setAttribute('opacity', '0.88');
+    for (const shipRoute of SHIP_ROUTES) {
+      const pathD = closedLoopToSvgPath(shipRoute.points);
+      const wrap = document.createElementNS(SVG_NS, 'g');
+
+      const glyph = document.createElementNS(SVG_NS, 'g');
+      glyph.setAttribute('transform', `scale(${shipRoute.scale})`);
+
+      const wake = document.createElementNS(SVG_NS, 'path');
+      wake.setAttribute('d', 'M -0.65,-0.15 L -2.1,-0.75 M -0.65,0.15 L -2.1,0.75');
+      wake.setAttribute('fill', 'none');
+      wake.setAttribute('stroke', '#e0f2fe');
+      wake.setAttribute('stroke-width', '0.18');
+      wake.setAttribute('stroke-linecap', 'round');
+      wake.setAttribute('stroke-opacity', '0.55');
+
+      const hull = document.createElementNS(SVG_NS, 'path');
+      hull.setAttribute('d', 'M 1.05,0 Q 0.45,0.34 -0.82,0.28 L -0.82,-0.28 Q 0.45,-0.34 1.05,0 Z');
+      hull.setAttribute('fill', '#334155');
+      hull.setAttribute('stroke', '#cbd5e1');
+      hull.setAttribute('stroke-width', '0.1');
+
+      const cabin = document.createElementNS(SVG_NS, 'rect');
+      cabin.setAttribute('x', '-0.52');
+      cabin.setAttribute('y', '-0.16');
+      cabin.setAttribute('width', '0.62');
+      cabin.setAttribute('height', '0.32');
+      cabin.setAttribute('rx', '0.06');
+      cabin.setAttribute('fill', '#e2e8f0');
+
+      const funnel = document.createElementNS(SVG_NS, 'circle');
+      funnel.setAttribute('cx', '-0.38');
+      funnel.setAttribute('cy', '0');
+      funnel.setAttribute('r', '0.09');
+      funnel.setAttribute('fill', '#c4a259');
+
+      glyph.append(wake, hull, cabin, funnel);
+      wrap.appendChild(glyph);
+
+      const firstPt = shipRoute.points[0];
+      if (reducedMotion && firstPt) {
+        wrap.setAttribute('transform', `translate(${firstPt[0]} ${firstPt[1]})`);
+      } else {
+        const motion = document.createElementNS(SVG_NS, 'animateMotion');
+        motion.setAttribute('dur', `${shipRoute.durationSec}s`);
+        motion.setAttribute('repeatCount', 'indefinite');
+        motion.setAttribute('rotate', 'auto');
+        motion.setAttribute('begin', `${-(shipRoute.durationSec * shipRoute.initialPhase).toFixed(2)}s`);
+        motion.setAttribute('path', pathD);
+        wrap.appendChild(motion);
+      }
+      ambientShipsGroup.appendChild(wrap);
+    }
+    this.ambientShipsGroup = ambientShipsGroup;
+    panGroup.appendChild(ambientShipsGroup);
+
     // Territories wrapped in a tactile drop-shadow group
     const landGroup = document.createElementNS(SVG_NS, 'g');
     landGroup.setAttribute('filter', 'url(#war-2d-land-shadow)');
@@ -319,6 +406,56 @@ export class Map2DRenderer implements MapRendererPort {
       linenOverlayGroup.appendChild(overlay);
       this.overlayById.set(territory.id, overlay);
     }
+
+    // Decorative animated airplanes gliding above continents (beneath army labels/badges).
+    const ambientPlanesGroup = document.createElementNS(SVG_NS, 'g');
+    ambientPlanesGroup.setAttribute('pointer-events', 'none');
+    ambientPlanesGroup.setAttribute('opacity', '0.92');
+    for (const planeRoute of PLANE_ROUTES) {
+      const pathD = closedLoopToSvgPath(planeRoute.points);
+      const wrap = document.createElementNS(SVG_NS, 'g');
+
+      const glyph = document.createElementNS(SVG_NS, 'g');
+      glyph.setAttribute('transform', `scale(${planeRoute.scale})`);
+
+      const contrail = document.createElementNS(SVG_NS, 'path');
+      contrail.setAttribute('d', 'M -0.85,0 L -3.2,0');
+      contrail.setAttribute('fill', 'none');
+      contrail.setAttribute('stroke', '#e0f2fe');
+      contrail.setAttribute('stroke-width', '0.16');
+      contrail.setAttribute('stroke-linecap', 'round');
+      contrail.setAttribute('stroke-opacity', '0.4');
+      contrail.setAttribute('stroke-dasharray', '0.6 0.35');
+
+      const body = document.createElementNS(SVG_NS, 'path');
+      body.setAttribute(
+        'd',
+        'M 1.15,0 L 0.25,0.14 L -0.25,1.05 L -0.5,0.95 L -0.22,0.14 L -0.82,0.12 L -1.08,0.44 L -1.24,0.38 L -1.05,0 L -1.24,-0.38 L -1.08,-0.44 L -0.82,-0.12 L -0.22,-0.14 L -0.5,-0.95 L -0.25,-1.05 L 0.25,-0.14 Z'
+      );
+      body.setAttribute('fill', '#f1f5f9');
+      body.setAttribute('stroke', '#1e3a5f');
+      body.setAttribute('stroke-width', '0.1');
+      body.setAttribute('stroke-linejoin', 'round');
+
+      glyph.append(contrail, body);
+      wrap.appendChild(glyph);
+
+      const firstPt = planeRoute.points[0];
+      if (reducedMotion && firstPt) {
+        wrap.setAttribute('transform', `translate(${firstPt[0]} ${firstPt[1]})`);
+      } else {
+        const motion = document.createElementNS(SVG_NS, 'animateMotion');
+        motion.setAttribute('dur', `${planeRoute.durationSec}s`);
+        motion.setAttribute('repeatCount', 'indefinite');
+        motion.setAttribute('rotate', 'auto');
+        motion.setAttribute('begin', `${-(planeRoute.durationSec * planeRoute.initialPhase).toFixed(2)}s`);
+        motion.setAttribute('path', pathD);
+        wrap.appendChild(motion);
+      }
+      ambientPlanesGroup.appendChild(wrap);
+    }
+    this.ambientPlanesGroup = ambientPlanesGroup;
+    panGroup.appendChild(ambientPlanesGroup);
 
     // Badges & names at polylabel anchors
     for (const territory of CLASSIC_BOARD.territories) {
@@ -406,9 +543,17 @@ export class Map2DRenderer implements MapRendererPort {
       if (focusedContinent) {
         this.oceanRect.setAttribute('filter', 'url(#war-2d-focus-blur)');
         this.oceanRect.setAttribute('opacity', '0.42');
+        this.ambientShipsGroup?.setAttribute('filter', 'url(#war-2d-focus-blur)');
+        this.ambientShipsGroup?.setAttribute('opacity', '0.28');
+        this.ambientPlanesGroup?.setAttribute('filter', 'url(#war-2d-focus-blur)');
+        this.ambientPlanesGroup?.setAttribute('opacity', '0.28');
       } else {
         this.oceanRect.removeAttribute('filter');
         this.oceanRect.setAttribute('opacity', '1');
+        this.ambientShipsGroup?.removeAttribute('filter');
+        this.ambientShipsGroup?.setAttribute('opacity', '0.88');
+        this.ambientPlanesGroup?.removeAttribute('filter');
+        this.ambientPlanesGroup?.setAttribute('opacity', '0.92');
       }
     }
 
@@ -584,6 +729,8 @@ export class Map2DRenderer implements MapRendererPort {
     this.badgeBgById.clear();
     this.badgeTxtById.clear();
     this.oceanRect = null;
+    this.ambientShipsGroup = null;
+    this.ambientPlanesGroup = null;
     this.pointerListeners.clear();
     if (this.container) this.container.innerHTML = '';
   }
