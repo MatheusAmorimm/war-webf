@@ -1,3 +1,5 @@
+import { fetchWithTimeout } from './http-client';
+
 export const DEFAULT_STUN_SERVERS: readonly RTCIceServer[] = Object.freeze([
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
@@ -13,7 +15,11 @@ export async function fetchIceServers(
   endpoint = '/api/turn-credentials'
 ): Promise<IceConfigResponse> {
   try {
-    const response = await fetch(endpoint, { headers: { Accept: 'application/json' } });
+    const response = await fetchWithTimeout(
+      endpoint,
+      { headers: { Accept: 'application/json' } },
+      5_000
+    );
     if (!response.ok) {
       return { iceServers: [...DEFAULT_STUN_SERVERS], turnEnabled: false };
     }
@@ -29,4 +35,3 @@ export async function fetchIceServers(
     return { iceServers: [...DEFAULT_STUN_SERVERS], turnEnabled: false };
   }
 }
-

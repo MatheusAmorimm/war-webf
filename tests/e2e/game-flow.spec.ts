@@ -1,19 +1,43 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('WAR Tático E2E flows (M5)', () => {
-  test('opens lobby, configures local game, renders map, toggles 2D/colorblind, inspects modals, and exits cleanly', async ({
+test.describe('WAR Tático E2E flows (Auth → Hub → Lobby → Game)', () => {
+  test('boots on Login screen, enters Hub as guest, defends XSS, and plays match cleanly', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
+    let xssTriggered = false;
+    page.on('dialog', async (d) => {
+      xssTriggered = true;
+      await d.dismiss();
+    });
+
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'WAR TÁTICO' })).toBeVisible();
 
-    // Enter local setup and verify host-configurable rules (RN-40, RN-71).
+    // Enter Hub as Guest (works with or without Supabase configured).
+    const guestBtn = page.getByRole('button', { name: /Convidado/i });
+    await expect(guestBtn).toBeVisible();
+    await guestBtn.click();
+
+    // Hub screen with all 4 core sections.
+    await expect(page.getByRole('heading', { name: 'HUB DE COMANDO' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Jogar/i }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /Ver Perfil/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Ver Conquistas/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Amigos/i })).toBeVisible();
+
+    // Navigate Hub -> Lobby -> Local vs IA.
+    await page.getByRole('button', { name: /Jogar/i }).first().click();
+    await expect(page.getByRole('heading', { name: 'SALAS DE GUERRA' })).toBeVisible();
     await page.getByRole('button', { name: /Modo Local/i }).click();
     await expect(page.getByText('Remanejamento (RN-40)')).toBeVisible();
     await expect(page.getByText('Tempo por turno (RN-71)')).toBeVisible();
+
+    // Inject XSS attempt into player name input (maxLength 16 safely truncates, textContent prevents execution).
+    const nameInput = page.locator('input[type="text"]').first();
+    await nameInput.fill('<script>alert(1)</script>');
 
     // Start local game with 1 human + 2 bots.
     await page.getByRole('button', { name: 'Iniciar Partida Local' }).click();
@@ -29,20 +53,22 @@ test.describe('WAR Tático E2E flows (M5)', () => {
     await expect(page.getByRole('button', { name: /Cartas/i })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sair' })).toBeVisible();
 
-    // Open and close the prominent Cards modal from the bottom dock.
-    await page.getByRole('button', { name: /Cartas/i }).click();
+    // Open and close the prominent Cards modal via keyboard shortcut (C / Esc).
+    await page.keyboard.press('c');
     await expect(page.getByRole('heading', { name: /CARTAS \(0\)/ })).toBeVisible();
-    await page.getByRole('button', { name: 'Fechar' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('heading', { name: /CARTAS \(0\)/ })).toBeHidden();
 
-    // Force switch to 2D SVG mode to verify fallback renderer works seamlessly in headless Edge.
+    // Force switch to 2D SVG mode to verify fallback renderer & dashed maritime routes render.
     const modeBtn = page.getByRole('button', { name: /^(3D|2D)$/ });
     await modeBtn.waitFor({ state: 'visible' });
     if ((await modeBtn.textContent())?.trim() === '3D') {
       await modeBtn.click();
     }
     await expect(page.locator('#map-container svg')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#map-container svg path[data-sea-route="franca--egito"], #map-container svg path[data-sea-route="egito--franca"]')).toBeVisible();
 
-    // Toggle colorblind mode (symbols shown on player list & badges).
+    // Toggle colorblind mode.
     await page.getByTitle('Modo daltônico (símbolos nos exércitos)').click();
     await expect(page.locator('#map-container svg text').first()).toBeVisible();
 
@@ -52,26 +78,33 @@ test.describe('WAR Tático E2E flows (M5)', () => {
     await page.getByRole('button', { name: 'Revelar Objetivo' }).click();
     await page.getByRole('button', { name: 'Fechar' }).click();
 
-    // Open rules modal and close it.
-    await page.getByRole('button', { name: '?' }).click();
+    // Open rules & keyboard shortcuts modal via shortcut (H / Esc).
+    await page.keyboard.press('h');
     await expect(page.getByRole('heading', { name: 'REGRAS ATIVAS DA SALA' })).toBeVisible();
-    await page.getByRole('button', { name: 'Fechar' }).click();
+    await expect(page.getByText('Atalhos de Teclado:')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('heading', { name: 'REGRAS ATIVAS DA SALA' })).toBeHidden();
 
-    // Exit back to lobby via confirmation dialog (modal root precedes game header in DOM order).
+    // Exit back to Hub via confirmation dialog.
     await page.getByRole('button', { name: 'Sair' }).click();
     await page.getByRole('button', { name: 'Sair' }).first().click();
-    await expect(page.getByRole('heading', { name: 'WAR TÁTICO' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'HUB DE COMANDO' })).toBeVisible();
 
+    expect(xssTriggered).toBe(false);
     expect(pageErrors).toEqual([]);
   });
 
-  test('prefills room code from invite link query param and exposes spectator option', async ({
+  test('strips ?room= from URL immediately and prefills Join Room after entering as guest', async ({
     page,
   }) => {
     await page.goto('/?room=ABC999');
+
+    // URL must be cleaned immediately so no room code remains in address bar/history.
+    await expect(page).toHaveURL(/\/$/);
+
+    await page.getByRole('button', { name: /Convidado/i }).click();
     await expect(page.getByRole('heading', { name: 'Entrar em Sala Online' })).toBeVisible();
     await expect(page.getByPlaceholder('A7K9P2')).toHaveValue('ABC999');
     await expect(page.getByText(/Entrar como espectador/i)).toBeVisible();
   });
 });
-

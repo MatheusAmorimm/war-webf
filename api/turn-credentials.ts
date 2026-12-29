@@ -31,6 +31,7 @@ export async function GET(): Promise<Response> {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ ttl: 3600 }),
+      signal: AbortSignal.timeout(5_000),
     });
 
     if (!upstream.ok) {
