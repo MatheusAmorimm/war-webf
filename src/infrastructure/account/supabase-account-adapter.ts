@@ -1,0 +1,778 @@
+import type { SupabaseClient, User } from '@supabase/supabase-js';
+import {
+  evaluateUnlockedAchievements,
+  type AchievementId,
+} from '@/application/account/achievements';
+import type {
+  AccountPort,
+  AccountProfile,
+  AccountState,
+  ActionResult,
+  FriendEntry,
+  MatchHistoryEntry,
+  MatchRecordInput,
+  RoomInviteEntry,
+  UnlockedAchievement,
+} from '@/application/ports/account-port';
+import type { StoragePort } from '@/application/ports/storage-port';
+import type { ArmyColor } from '@/domain/model/rules';
+import { DEFAULT_REQUEST_TIMEOUT_MS, fetchWithTimeout, withTimeout } from '@/infrastructure/net/http-client';
+import { LocalAccountStore } from './local-account-store';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TIMEOUT_MSG = 'Tempo limite excedido (10s). Verifique sua conexão e tente novamente.';
+
+function isValidUuid(id: string): boolean {
+  return UUID_REGEX.test(id);
+}
+
+function safeErrorText(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.name === 'RequestTimeoutError') {
+    return err.message;
+  }
+  return fallback;
+}
+
+function sanitizeDisplayName(raw: string): string {
+  // eslint-disable-next-line no-control-regex
+  return raw.replace(/\s+/g, ' ').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 16);
+}
+
+function sanitizeUsername(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 16);
+}
+
+interface ProfileRow {
+  id: string;
+  username: string;
+  display_name: string;
+  friend_code: string;
+  favorite_empire: ArmyColor;
+}
+
+interface MatchRow {
+  id: string;
+  room_code: string | null;
+  mode: 'online' | 'local';
+  victory_mode: 'objective' | 'domination';
+  winner_name: string;
+  winner_color: ArmyColor;
+  winner_profile_id: string | null;
+  rounds: number;
+  duration_sec: number;
+  ended_at: string;
+  match_participants: Array<{
+    profile_id: string | null;
+    empire_color: ArmyColor;
+    is_winner: boolean;
+    battles: number;
+    conquests: number;
+    eliminations: number;
+    cards_traded: number;
+  }>;
+}
+
+interface AchievementRow {
+  achievement_id: AchievementId;
+  unlocked_at: string;
+}
+
+interface FriendshipRow {
+  id: string;
+  requester_id: string;
+  addressee_id: string;
+  status: 'pending' | 'accepted' | 'declined';
+  requester: ProfileRow | ProfileRow[] | null;
+  addressee: ProfileRow | ProfileRow[] | null;
+}
+
+interface RoomInviteRow {
+  id: string;
+  room_code: string;
+  from_profile_id: string;
+  created_at: string;
+  sender: ProfileRow | ProfileRow[] | null;
+}
+
+function unwrapSingle<T>(val: T | T[] | null | undefined): T | null {
+  if (!val) return null;
+  return Array.isArray(val) ? (val[0] ?? null) : val;
+}
+
+function translateAuthError(message: string): string {
+  const lower = message.toLowerCase();
+  if (lower.includes('invalid login credentials')) return 'E-mail ou senha incorretos.';
+  if (lower.includes('already registered')) return 'Este e-mail já está cadastrado.';
+  if (lower.includes('password should be at least')) return 'A senha deve ter pelo menos 6 caracteres.';
+  if (lower.includes('email not confirmed')) return 'Confirme seu e-mail antes de entrar.';
+  if (lower.includes('duplicate key') || lower.includes('unique')) return 'Este nome de usuário já está em uso.';
+  return message;
+}
+
+export class SupabaseAccountAdapter implements AccountPort {
+  private readonly url: string;
+  private readonly anonKey: string;
+  private readonly configured: boolean;
+  private readonly localStore: LocalAccountStore;
+  private readonly listeners = new Set<(state: AccountState) => void>();
+
+  private client: SupabaseClient | null = null;
+  private authUser: User | null = null;
+  private state: AccountState;
+
+  constructor(storage: StoragePort) {
+    this.localStore = new LocalAccountStore(storage);
+    // Injected at build time via explicit allowlist in vite.config.ts (never exposes service_role).
+    const rawUrl = typeof __SUPABASE_URL__ === 'string' ? __SUPABASE_URL__ : '';
+    const rawKey =
+      typeof __SUPABASE_PUBLISHABLE_KEY__ === 'string' ? __SUPABASE_PUBLISHABLE_KEY__ : '';
+    this.url = rawUrl.trim();
+    this.anonKey = rawKey.trim();
+    this.configured = Boolean(this.url && this.anonKey);
+
+    this.state = {
+      supabaseConfigured: this.configured,
+      ready: false,
+      profile: null,
+      history: this.localStore.getHistory(),
+      achievements: this.localStore.getAchievements(),
+      friends: [],
+      invites: [],
+    };
+  }
+
+  getState(): AccountState {
+    return this.state;
+  }
+
+  subscribe(listener: (state: AccountState) => void): () => void {
+    this.listeners.add(listener);
+    listener(this.state);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(patch: Partial<AccountState>): void {
+    this.state = { ...this.state, ...patch };
+    for (const listener of this.listeners) {
+      listener(this.state);
+    }
+  }
+
+  private async ensureClient(): Promise<SupabaseClient | null> {
+    if (!this.configured) return null;
+    if (this.client) return this.client;
+    const { createClient } = await import('@supabase/supabase-js');
+    this.client = createClient(this.url, this.anonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+      },
+    });
+    return this.client;
+  }
+
+  async init(): Promise<void> {
+    if (!this.configured) {
+      this.emit({ ready: true });
+      return;
+    }
+    const client = await this.ensureClient();
+    if (!client) {
+      this.emit({ ready: true });
+      return;
+    }
+
+    try {
+      const { data } = await client.auth.getSession();
+      this.authUser = data.session?.user ?? null;
+      if (this.authUser) {
+        await this.loadAccountData(client, this.authUser);
+      }
+    } catch {
+      // Surface ready state even if initial session fetch fails offline or due to config.
+    }
+    this.emit({ ready: true });
+
+    client.auth.onAuthStateChange((_event, session) => {
+      const nextUser = session?.user ?? null;
+      const changed = nextUser?.id !== this.authUser?.id;
+      this.authUser = nextUser;
+      if (!nextUser) {
+        this.emit({
+          profile: null,
+          history: this.localStore.getHistory(),
+          achievements: this.localStore.getAchievements(),
+          friends: [],
+          invites: [],
+        });
+      } else if (changed) {
+        void this.loadAccountData(client, nextUser);
+      }
+    });
+  }
+
+  private async loadAccountData(client: SupabaseClient, user: User): Promise<ActionResult> {
+    const profileRes = await client
+      .from('profiles')
+      .select('id, username, display_name, friend_code, favorite_empire')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (profileRes.error) {
+      this.emit({ profile: null });
+      return {
+        ok: false,
+        error: `Erro ao carregar perfil no Supabase (${profileRes.error.message}). Confira se a migration 001 foi aplicada neste projeto.`,
+      };
+    }
+
+    const row = profileRes.data as ProfileRow | null;
+    const profile: AccountProfile | null = row
+      ? {
+          id: row.id,
+          email: user.email ?? null,
+          username: row.username,
+          displayName: row.display_name,
+          friendCode: row.friend_code,
+          favoriteEmpire: row.favorite_empire,
+        }
+      : null;
+
+    this.emit({ profile });
+    await Promise.all([
+      this.fetchHistoryAndAchievements(client, user.id),
+      this.fetchSocialData(client, user.id),
+    ]);
+    return { ok: true };
+  }
+
+  private async fetchHistoryAndAchievements(
+    client: SupabaseClient,
+    userId: string
+  ): Promise<void> {
+    const [matchesRes, achRes] = await Promise.all([
+      client
+        .from('matches')
+        .select(
+          'id, room_code, mode, victory_mode, winner_name, winner_color, winner_profile_id, rounds, duration_sec, ended_at, match_participants(profile_id, empire_color, is_winner, battles, conquests, eliminations, cards_traded)'
+        )
+        .order('ended_at', { ascending: false })
+        .limit(50),
+      client
+        .from('player_achievements')
+        .select('achievement_id, unlocked_at')
+        .eq('profile_id', userId)
+        .order('unlocked_at', { ascending: false }),
+    ]);
+
+    const history: MatchHistoryEntry[] = ((matchesRes.data ?? []) as MatchRow[]).map((m) => {
+      const self = m.match_participants.find((p) => p.profile_id === userId);
+      return {
+        id: m.id,
+        roomCode: m.room_code,
+        mode: m.mode,
+        victoryMode: m.victory_mode,
+        winnerName: m.winner_name,
+        winnerColor: m.winner_color,
+        selfWon: Boolean(self?.is_winner || m.winner_profile_id === userId),
+        selfEmpireColor: self?.empire_color ?? m.winner_color,
+        rounds: m.rounds,
+        durationSec: m.duration_sec,
+        battles: self?.battles ?? 0,
+        conquests: self?.conquests ?? 0,
+        eliminations: self?.eliminations ?? 0,
+        cardsTraded: self?.cards_traded ?? 0,
+        endedAt: m.ended_at,
+      };
+    });
+
+    const achievements: UnlockedAchievement[] = ((achRes.data ?? []) as AchievementRow[]).map(
+      (a) => ({
+        id: a.achievement_id,
+        unlockedAt: a.unlocked_at,
+      })
+    );
+
+    this.emit({ history, achievements });
+  }
+
+  private async fetchSocialData(client: SupabaseClient, userId: string): Promise<void> {
+    if (!isValidUuid(userId)) return;
+    const [friendsRes, invitesRes] = await Promise.all([
+      withTimeout(
+        client
+          .from('friendships')
+          .select(
+            'id, requester_id, addressee_id, status, requester:profiles!friendships_requester_id_fkey(id, username, display_name, friend_code, favorite_empire), addressee:profiles!friendships_addressee_id_fkey(id, username, display_name, friend_code, favorite_empire)'
+          )
+          .or(`requester_id.eq.${userId},addressee_id.eq.${userId}`),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      ),
+      withTimeout(
+        client
+          .from('room_invites')
+          .select(
+            'id, room_code, from_profile_id, created_at, sender:profiles!room_invites_from_profile_id_fkey(id, username, display_name, friend_code, favorite_empire)'
+          )
+          .eq('to_profile_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(20),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      ),
+    ]);
+
+    const friends: FriendEntry[] = [];
+    for (const row of (friendsRes.data ?? []) as FriendshipRow[]) {
+      if (row.status === 'declined') continue;
+      const incoming = row.addressee_id === userId;
+      const other = unwrapSingle(incoming ? row.requester : row.addressee);
+      if (!other) continue;
+      friends.push({
+        friendshipId: row.id,
+        profileId: other.id,
+        username: other.username,
+        displayName: other.display_name,
+        friendCode: other.friend_code,
+        favoriteEmpire: other.favorite_empire,
+        status: row.status,
+        direction: incoming ? 'incoming' : 'outgoing',
+      });
+    }
+
+    const invites: RoomInviteEntry[] = [];
+    for (const row of (invitesRes.data ?? []) as RoomInviteRow[]) {
+      const sender = unwrapSingle(row.sender);
+      invites.push({
+        id: row.id,
+        roomCode: row.room_code,
+        fromProfileId: row.from_profile_id,
+        fromDisplayName: sender?.display_name ?? 'Amigo',
+        fromUsername: sender?.username ?? '',
+        createdAt: row.created_at,
+      });
+    }
+
+    this.emit({ friends, invites });
+  }
+
+  async signUp(params: {
+    email: string;
+    password: string;
+    username: string;
+    displayName: string;
+  }): Promise<ActionResult> {
+    const client = await this.ensureClient();
+    if (!client) return { ok: false, error: 'Supabase não configurado.' };
+
+    const username = sanitizeUsername(params.username);
+    const displayName = sanitizeDisplayName(params.displayName);
+    if (username.length < 3) {
+      return { ok: false, error: 'Usuário precisa ter 3–16 caracteres (a-z, 0-9, _).' };
+    }
+    if (!displayName) {
+      return { ok: false, error: 'Informe seu nome de comandante.' };
+    }
+    if (params.password.length < 6) {
+      return { ok: false, error: 'A senha precisa ter pelo menos 6 caracteres.' };
+    }
+
+    try {
+      const { data, error } = await withTimeout(
+        client.auth.signUp({
+          email: params.email.trim(),
+          password: params.password,
+          options: {
+            data: {
+              username,
+              display_name: displayName,
+            },
+          },
+        }),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+      if (error) {
+        return { ok: false, error: translateAuthError(error.message) };
+      }
+      if (data.user && data.session) {
+        this.authUser = data.user;
+        await this.loadAccountData(client, data.user);
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: safeErrorText(err, 'Não foi possível criar a conta.') };
+    }
+  }
+
+  async signIn(params: { email: string; password: string }): Promise<ActionResult> {
+    const client = await this.ensureClient();
+    if (!client) return { ok: false, error: 'Supabase não configurado.' };
+
+    try {
+      const { data, error } = await withTimeout(
+        client.auth.signInWithPassword({
+          email: params.email.trim(),
+          password: params.password,
+        }),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+      if (error) {
+        return { ok: false, error: translateAuthError(error.message) };
+      }
+      if (data.user) {
+        this.authUser = data.user;
+        const loaded = await this.loadAccountData(client, data.user);
+        if (!loaded.ok) {
+          return loaded;
+        }
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: safeErrorText(err, 'Não foi possível entrar. Tente novamente.') };
+    }
+  }
+
+  async signOut(): Promise<void> {
+    if (this.client) {
+      await this.client.auth.signOut();
+    }
+    this.authUser = null;
+    this.emit({
+      profile: null,
+      history: this.localStore.getHistory(),
+      achievements: this.localStore.getAchievements(),
+      friends: [],
+      invites: [],
+    });
+  }
+
+  async updateProfile(params: {
+    displayName: string;
+    favoriteEmpire: ArmyColor;
+  }): Promise<ActionResult> {
+    const client = await this.ensureClient();
+    const user = this.authUser;
+    if (!client || !user) return { ok: false, error: 'Faça login para editar seu perfil.' };
+
+    const displayName = sanitizeDisplayName(params.displayName);
+    if (!displayName) return { ok: false, error: 'Nome de comandante inválido.' };
+
+    try {
+      const { error } = await withTimeout(
+        client
+          .from('profiles')
+          .update({
+            display_name: displayName,
+            favorite_empire: params.favoriteEmpire,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', user.id),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+
+      if (error) return { ok: false, error: translateAuthError(error.message) };
+      if (this.state.profile) {
+        this.emit({
+          profile: {
+            ...this.state.profile,
+            displayName,
+            favoriteEmpire: params.favoriteEmpire,
+          },
+        });
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: safeErrorText(err, 'Erro ao atualizar perfil.') };
+    }
+  }
+
+  async recordMatch(input: MatchRecordInput): Promise<ActionResult<AchievementId[]>> {
+    const client = await this.ensureClient();
+    const user = this.authUser;
+
+    // Guest or unconfigured mode: persist locally so players always see history & achievements.
+    if (!client || !user) {
+      const saved = this.localStore.recordMatch(input);
+      this.emit({
+        history: this.localStore.getHistory(),
+        achievements: this.localStore.getAchievements(),
+      });
+      return { ok: true, data: saved.newlyUnlocked };
+    }
+
+    const selfPart =
+      input.participants.find((p) => p.isSelf) ??
+      input.participants.find((p) => !p.isBot) ??
+      input.participants[0];
+
+    const alreadyUnlocked = new Set<AchievementId>(this.state.achievements.map((a) => a.id));
+    const newlyUnlocked = evaluateUnlockedAchievements(
+      {
+        mode: input.mode,
+        victoryMode: input.victoryMode,
+        rounds: input.rounds,
+        won: Boolean(selfPart?.isWinner),
+        empireColor: selfPart?.empireColor ?? 'blue',
+        battles: selfPart?.battles ?? 0,
+        conquests: selfPart?.conquests ?? 0,
+        eliminations: selfPart?.eliminations ?? 0,
+        cardsTraded: selfPart?.cardsTraded ?? 0,
+      },
+      this.state.history.map((h) => ({ won: h.selfWon, empireColor: h.selfEmpireColor })),
+      alreadyUnlocked
+    );
+
+    // 1. Try Vercel Serverless Function /api/matches first for authoritative server persistence.
+    try {
+      const { data: sessionData } = await client.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (token) {
+        const res = await fetchWithTimeout(
+          '/api/matches',
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              ...input,
+              unlockedAchievements: newlyUnlocked,
+            }),
+          },
+          8_000
+        );
+        if (res.ok) {
+          await this.fetchHistoryAndAchievements(client, user.id);
+          return { ok: true, data: newlyUnlocked };
+        }
+      }
+    } catch {
+      // Fallback to direct RLS insert below (e.g. local Vite dev without serverless runtime).
+    }
+
+    // 2. Direct Supabase RLS fallback.
+    const selfWon = Boolean(selfPart?.isWinner);
+    const { data: insertedMatch, error: matchErr } = await client
+      .from('matches')
+      .insert({
+        room_code: input.roomCode,
+        mode: input.mode,
+        victory_mode: input.victoryMode,
+        winner_name: input.winnerName,
+        winner_color: input.winnerColor,
+        winner_profile_id: selfWon ? user.id : null,
+        rounds: input.rounds,
+        duration_sec: input.durationSec,
+        created_by: user.id,
+      })
+      .select('id')
+      .single();
+
+    if (matchErr || !insertedMatch) {
+      return { ok: false, error: matchErr?.message ?? 'Falha ao salvar partida.' };
+    }
+
+    const matchId = (insertedMatch as { id: string }).id;
+    await client.from('match_participants').insert(
+      input.participants.map((p) => ({
+        match_id: matchId,
+        profile_id: p.isSelf ? user.id : null,
+        seat_name: p.seatName,
+        empire_color: p.empireColor,
+        is_bot: p.isBot,
+        is_winner: p.isWinner,
+        battles: p.battles,
+        conquests: p.conquests,
+        eliminations: p.eliminations,
+        cards_traded: p.cardsTraded,
+        armies_lost_attacking: p.armiesLostAttacking,
+        armies_inflicted: p.armiesInflicted,
+      }))
+    );
+
+    if (newlyUnlocked.length > 0) {
+      await client.from('player_achievements').upsert(
+        newlyUnlocked.map((achievementId) => ({
+          profile_id: user.id,
+          achievement_id: achievementId,
+          match_id: matchId,
+        })),
+        { onConflict: 'profile_id,achievement_id', ignoreDuplicates: true }
+      );
+    }
+
+    await this.fetchHistoryAndAchievements(client, user.id);
+    return { ok: true, data: newlyUnlocked };
+  }
+
+  async refreshSocial(): Promise<void> {
+    if (!this.client || !this.authUser) return;
+    await this.fetchSocialData(this.client, this.authUser.id);
+  }
+
+  async sendFriendRequest(usernameOrCode: string): Promise<ActionResult> {
+    const client = await this.ensureClient();
+    const user = this.authUser;
+    if (!client || !user) return { ok: false, error: 'Faça login para adicionar amigos.' };
+
+    const raw = usernameOrCode.trim();
+    if (!raw) return { ok: false, error: 'Digite um @usuario ou código WAR-XXXX.' };
+
+    const upper = raw.toUpperCase();
+    const isCode = /^WAR-[A-Z0-9]{4}$/.test(upper);
+    const query = client
+      .from('profiles')
+      .select('id, username')
+      .limit(1);
+
+    try {
+      const { data, error } = await withTimeout(
+        isCode
+          ? query.eq('friend_code', upper).maybeSingle()
+          : query.eq('username', sanitizeUsername(raw)).maybeSingle(),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+
+      if (error) return { ok: false, error: 'Não foi possível buscar este jogador.' };
+      const target = data as { id: string; username: string } | null;
+      if (!target || !isValidUuid(target.id)) return { ok: false, error: 'Jogador não encontrado.' };
+      if (target.id === user.id) return { ok: false, error: 'Você não pode adicionar a si mesmo.' };
+
+      const already = this.state.friends.find((f) => f.profileId === target.id);
+      if (already) {
+        return {
+          ok: false,
+          error:
+            already.status === 'accepted'
+              ? 'Vocês já são amigos!'
+              : 'Já existe uma solicitação pendente com este jogador.',
+        };
+      }
+
+      const { error: insertErr } = await withTimeout(
+        client.from('friendships').insert({
+          requester_id: user.id,
+          addressee_id: target.id,
+          status: 'pending',
+        }),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+
+      if (insertErr) return { ok: false, error: translateAuthError(insertErr.message) };
+      await this.fetchSocialData(client, user.id);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: safeErrorText(err, 'Erro ao enviar solicitação.') };
+    }
+  }
+
+  async respondFriendRequest(friendshipId: string, accept: boolean): Promise<ActionResult> {
+    const client = await this.ensureClient();
+    const user = this.authUser;
+    if (!client || !user) return { ok: false, error: 'Faça login primeiro.' };
+    if (!isValidUuid(friendshipId)) return { ok: false, error: 'Solicitação inválida.' };
+
+    try {
+      const { error } = await withTimeout(
+        accept
+          ? client
+              .from('friendships')
+              .update({ status: 'accepted', updated_at: new Date().toISOString() })
+              .eq('id', friendshipId)
+          : client.from('friendships').delete().eq('id', friendshipId),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+
+      if (error) return { ok: false, error: 'Não foi possível atualizar a solicitação.' };
+      await this.fetchSocialData(client, user.id);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: safeErrorText(err, 'Erro ao responder solicitação.') };
+    }
+  }
+
+  async removeFriend(friendshipId: string): Promise<ActionResult> {
+    const client = await this.ensureClient();
+    const user = this.authUser;
+    if (!client || !user) return { ok: false, error: 'Faça login primeiro.' };
+    if (!isValidUuid(friendshipId)) return { ok: false, error: 'Amizade inválida.' };
+
+    try {
+      const { error } = await withTimeout(
+        client.from('friendships').delete().eq('id', friendshipId),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+      if (error) return { ok: false, error: 'Não foi possível remover este amigo.' };
+      await this.fetchSocialData(client, user.id);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: safeErrorText(err, 'Erro ao remover amigo.') };
+    }
+  }
+
+  async sendRoomInvite(friendProfileId: string, roomCode: string): Promise<ActionResult> {
+    const client = await this.ensureClient();
+    const user = this.authUser;
+    if (!client || !user) return { ok: false, error: 'Faça login primeiro.' };
+    if (!isValidUuid(friendProfileId)) return { ok: false, error: 'Amigo inválido.' };
+
+    const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleanCode.length < 4) return { ok: false, error: 'Código de sala inválido.' };
+
+    try {
+      const { error } = await withTimeout(
+        client.from('room_invites').insert({
+          from_profile_id: user.id,
+          to_profile_id: friendProfileId,
+          room_code: cleanCode,
+        }),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+      if (error) return { ok: false, error: 'Não foi possível enviar o convite.' };
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: safeErrorText(err, 'Erro ao enviar convite.') };
+    }
+  }
+
+  async dismissRoomInvite(inviteId: string): Promise<ActionResult> {
+    const client = await this.ensureClient();
+    const user = this.authUser;
+    if (!client || !user) return { ok: false, error: 'Faça login primeiro.' };
+    if (!isValidUuid(inviteId)) return { ok: false, error: 'Convite inválido.' };
+
+    try {
+      const { error } = await withTimeout(
+        client.from('room_invites').delete().eq('id', inviteId),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+      if (error) return { ok: false, error: 'Não foi possível dispensar o convite.' };
+      await this.fetchSocialData(client, user.id);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: safeErrorText(err, 'Erro ao dispensar convite.') };
+    }
+  }
+}
+
+export function createSupabaseAccountAdapter(storage: StoragePort): AccountPort {
+  return new SupabaseAccountAdapter(storage);
+}
+
