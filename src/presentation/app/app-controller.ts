@@ -4,6 +4,7 @@ import type { AccountPort } from '@/application/ports/account-port';
 import type { AudioPort, SoundEffect } from '@/application/ports/audio-port';
 import type { MapRendererPort } from '@/application/ports/map-renderer-port';
 import type { StoragePort } from '@/application/ports/storage-port';
+import type { UpdateGuardPort } from '@/application/ports/update-guard-port';
 import type { ClientCommandIntent, PlayerView, VisibleEvent } from '@/application/protocol/messages';
 import type { ClientSession, ClientSessionSnapshot } from '@/application/session/client-session';
 import { CLASSIC_BOARD_INDEX } from '@/domain/board/classic-board';
@@ -20,7 +21,7 @@ import { ModalManager } from '@/presentation/components/modals';
 import { VIOLATION_LABELS, formatEventLog } from '@/presentation/i18n/pt-BR';
 import { buildGameMapViewModel } from '@/presentation/store/map-view-builder';
 import { accumulateMatchStats, createEmptyMatchStats } from '@/presentation/store/match-stats';
-import { copyToClipboard, generateRoomCode } from '@/presentation/ui/dom';
+import { copyToClipboard, el, generateRoomCode } from '@/presentation/ui/dom';
 import { AuthView } from './auth-view';
 import { GameView } from './game-view';
 import { HubView } from './hub-view';
@@ -42,6 +43,7 @@ export interface AppRuntimeDeps {
   readonly account: AccountPort;
   readonly audio: AudioPort;
   readonly storage: StoragePort;
+  readonly updateGuard?: UpdateGuardPort;
   readonly detectWebGL2: () => boolean;
   readonly findSavedRoomCode: () => string | null;
   readonly createMapRenderer: (mode: MapMode) => Promise<MapRendererPort>;
@@ -109,6 +111,7 @@ export class AppController {
   private turnTimerInterval: number | null = null;
   private readonly pendingAudioTimers = new Set<number>();
   private colorblindMode = false;
+  private updateBannerEl: HTMLElement | null = null;
 
   constructor(root: HTMLElement, deps: AppRuntimeDeps) {
     this.root = root;
@@ -482,6 +485,77 @@ export class AppController {
         this.consumePendingInvite();
       }
     });
+
+    this.deps.updateGuard?.start({
+      isLocked: () => this.isUpdateLocked(),
+      onUpdateDeferred: () => {
+        this.modals.showToast(
+          '🔒 Nova atualização detectada — travada até o fim da partida para não derrubar o jogo.',
+          'info'
+        );
+      },
+      onUpdateReady: () => this.showUpdateBanner(),
+    });
+  }
+
+  private isUpdateLocked(): boolean {
+    if (this.inGameScreen && this.getCurrentView()?.phase !== 'gameOver') {
+      return true;
+    }
+    if (this.room !== null && this.room.mode !== 'local' && !this.inGameScreen) {
+      return true;
+    }
+    return false;
+  }
+
+  private showUpdateBanner(): void {
+    if (this.isUpdateLocked() || this.updateBannerEl) return;
+    const banner = el(
+      'div',
+      {
+        className:
+          'fixed bottom-4 right-4 z-[90] max-w-sm rounded-xl border border-[#c4a259]/70 bg-[#0b1824]/95 px-4 py-3 shadow-2xl backdrop-blur-md flex items-center gap-3',
+      },
+      el(
+        'div',
+        { className: 'flex-1 min-w-0' },
+        el('div', {
+          className: 'text-xs font-extrabold text-[#edd26f]',
+          text: '🆕 Nova versão do WAR Tático pronta',
+        }),
+        el('div', {
+          className: 'text-[11px] text-slate-300',
+          text: 'Nenhuma partida em andamento — pode atualizar com segurança.',
+        })
+      ),
+      el('button', {
+        type: 'button',
+        className:
+          'px-3 py-1.5 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] text-slate-950 text-xs font-extrabold cursor-pointer shrink-0 transition',
+        text: 'Atualizar agora',
+        on: {
+          click: () => {
+            if (!this.deps.updateGuard?.applyUpdateNow()) {
+              this.modals.showToast('Finalize ou saia da partida antes de atualizar.', 'warn');
+            }
+          },
+        },
+      }),
+      el('button', {
+        type: 'button',
+        className:
+          'px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer shrink-0 transition',
+        text: 'Depois',
+        on: { click: () => this.hideUpdateBanner() },
+      })
+    );
+    this.updateBannerEl = banner;
+    this.root.appendChild(banner);
+  }
+
+  private hideUpdateBanner(): void {
+    this.updateBannerEl?.remove();
+    this.updateBannerEl = null;
   }
 
   private async handleCreateOnline(params: {
@@ -579,6 +653,8 @@ export class AppController {
     this.gameView.setSpectatorMode(handle.mode === 'online-spectator');
 
     this.unsubSession = handle.primarySession.subscribe((snap) => this.handleSessionUpdate(snap));
+    this.hideUpdateBanner();
+    this.deps.updateGuard?.notifyLockStateChanged();
   }
 
   private scheduleAudio(effect: SoundEffect, delayMs: number): void {
@@ -602,6 +678,7 @@ export class AppController {
     this.unsubSession = null;
     this.room?.dispose();
     this.room = null;
+    this.deps.updateGuard?.notifyLockStateChanged();
   }
 
   private handleSessionUpdate(snap: ClientSessionSnapshot): void {
@@ -633,6 +710,8 @@ export class AppController {
   private async enterGameScreen(): Promise<void> {
     this.inGameScreen = true;
     this.setScreen('game');
+    this.hideUpdateBanner();
+    this.deps.updateGuard?.notifyLockStateChanged();
     await this.mountMap(this.mapMode);
     this.refreshGameUI();
   }
@@ -729,6 +808,9 @@ export class AppController {
 
     if (phaseChanged || turnChanged) {
       this.lastPhaseSeen = view.phase;
+      if (view.phase === 'gameOver') {
+        this.deps.updateGuard?.notifyLockStateChanged();
+      }
 
       if (phaseChanged) {
         if (view.phase === 'attack') {
@@ -1115,6 +1197,7 @@ export class AppController {
     this.hubView.setSavedRoomCode(saved);
     this.lobbyView.showMenu();
     this.setScreen('hub');
+    this.deps.updateGuard?.notifyLockStateChanged();
   }
 
   private triggerTitleAlert(): void {

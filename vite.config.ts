@@ -1,6 +1,20 @@
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
+
+function emitBuildVersion(buildId: string): Plugin {
+  return {
+    name: 'war-emit-build-version',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: JSON.stringify({ buildId }),
+      });
+    },
+  };
+}
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
@@ -14,9 +28,13 @@ export default defineConfig(({ mode }) => {
     env['VITE_SUPABASE_ANON_KEY'] ||
     ''
   ).trim();
+  const appBuildId =
+    mode === 'development'
+      ? 'dev'
+      : (process.env['VERCEL_GIT_COMMIT_SHA']?.slice(0, 12) ?? String(Date.now()));
 
   return {
-    plugins: [tailwindcss()],
+    plugins: [tailwindcss(), emitBuildVersion(appBuildId)],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, 'src'),
@@ -25,6 +43,7 @@ export default defineConfig(({ mode }) => {
     define: {
       __SUPABASE_URL__: JSON.stringify(supabaseUrl),
       __SUPABASE_PUBLISHABLE_KEY__: JSON.stringify(supabasePublishableKey),
+      __APP_BUILD_ID__: JSON.stringify(appBuildId),
     },
     esbuild: {
       drop: ['debugger'],
