@@ -1,0 +1,12 @@
+---
+description: Regras obrigatórias do projeto WAR Tático
+alwaysApply: true
+---
+
+Leia e siga `AGENTS.md` (raiz) e a ordem de leitura de `docs/README.md` antes de qualquer alteração.
+
+- Regras de jogo: `docs/01-regras-de-negocio.md` (IDs `RN-xx`). Não invente regras; pergunte.
+- Arquitetura: `docs/03-arquitetura.md`. Domínio puro, comandos validados no autoritativo.
+- Padrões: `docs/04-padroes-de-codigo.md`.
+- Mapa/3D: `docs/02-mapa-e-territorios.md` e `docs/09-mapa-3d.md`.
+

@@ -1,0 +1,276 @@
+import type { ArmyColor, GameRules } from '@/domain/model/rules';
+import type { PlayerId } from '@/domain/model/ids';
+import type { RngPort } from '@/domain/ports';
+import type { BotDifficulty } from '@/application/bots/bot-strategy';
+import type { ClockPort, TimerHandle } from '@/application/ports/clock-port';
+import type { Unsubscribe } from '@/application/ports/map-renderer-port';
+import type { StoragePort } from '@/application/ports/storage-port';
+import type { ClientTransportPort, TransportStatus } from '@/application/ports/transport-port';
+import type {
+  ChatMessage,
+  ClientCommandIntent,
+  ClientMessage,
+  LobbyState,
+  PlayerView,
+  PresenceEntry,
+  ServerMessage,
+  VisibleEvent,
+} from '@/application/protocol/messages';
+import { parseServerEnvelope, wrapEnvelope } from '@/application/protocol/schemas';
+
+const HEARTBEAT_INTERVAL_MS = 5000;
+
+export interface ClientSessionSnapshot {
+  readonly status: TransportStatus;
+  readonly seatId: PlayerId | null;
+  readonly lobby: LobbyState | null;
+  readonly view: PlayerView | null;
+  readonly presence: readonly PresenceEntry[];
+  readonly chat: readonly ChatMessage[];
+  readonly lastEvents: readonly VisibleEvent[];
+  readonly lastError: { readonly code: string; readonly message: string } | null;
+}
+
+export interface ClientSessionOptions {
+  readonly roomCode: string;
+  readonly playerName: string;
+  readonly preferredColor: ArmyColor;
+  readonly transport: ClientTransportPort;
+  readonly clock: ClockPort;
+  readonly storage: StoragePort;
+  readonly rng: RngPort;
+  readonly spectate?: boolean;
+}
+
+export function getSessionTokenKey(roomCode: string): string {
+  return `war:token:${roomCode.toUpperCase()}`;
+}
+
+function generateSessionToken(rng: RngPort): string {
+  const alphabet = 'abcdef0123456789';
+  let token = '';
+  for (let i = 0; i < 32; i++) {
+    token += alphabet[rng.nextInt(0, alphabet.length - 1)] ?? '0';
+  }
+  return token;
+}
+
+export class ClientSession {
+  private readonly roomCode: string;
+  private readonly playerName: string;
+  private readonly preferredColor: ArmyColor;
+  private readonly transport: ClientTransportPort;
+  private readonly clock: ClockPort;
+  private readonly sessionToken: string;
+  private readonly spectate: boolean;
+
+  private seq = 0;
+  private heartbeatTimer: TimerHandle | null = null;
+  private readonly listeners = new Set<(state: ClientSessionSnapshot) => void>();
+  private readonly unsubscribers: Unsubscribe[] = [];
+
+  private state: ClientSessionSnapshot = {
+    status: 'connecting',
+    seatId: null,
+    lobby: null,
+    view: null,
+    presence: [],
+    chat: [],
+    lastEvents: [],
+    lastError: null,
+  };
+
+  constructor(options: ClientSessionOptions) {
+    this.roomCode = options.roomCode.toUpperCase();
+    this.playerName = options.playerName;
+    this.preferredColor = options.preferredColor;
+    this.transport = options.transport;
+    this.clock = options.clock;
+    this.spectate = options.spectate ?? false;
+
+    const tokenKey = getSessionTokenKey(this.roomCode);
+    const existing = options.storage.getItem(tokenKey);
+    if (existing && existing.length >= 16) {
+      this.sessionToken = existing;
+    } else {
+      this.sessionToken = generateSessionToken(options.rng);
+      options.storage.setItem(tokenKey, this.sessionToken);
+    }
+
+    // Subscribe to messages BEFORE status changes so synchronous transports receive welcome.
+    this.unsubscribers.push(
+      this.transport.onMessage((raw) => this.handleRawMessage(raw)),
+      this.transport.onStatusChange((status, detail) => this.handleStatus(status, detail))
+    );
+  }
+
+  getSnapshot(): ClientSessionSnapshot {
+    return this.state;
+  }
+
+  subscribe(listener: (state: ClientSessionSnapshot) => void): Unsubscribe {
+    this.listeners.add(listener);
+    listener(this.state);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(patch: Partial<ClientSessionSnapshot>): void {
+    this.state = { ...this.state, ...patch };
+    for (const listener of this.listeners) {
+      listener(this.state);
+    }
+  }
+
+  private send(msg: ClientMessage): void {
+    this.transport.send(wrapEnvelope(msg));
+  }
+
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    const tick = () => {
+      if (this.state.status !== 'open') return;
+      this.send({ type: 'ping', t: this.clock.now() });
+      this.heartbeatTimer = this.clock.setTimeout(tick, HEARTBEAT_INTERVAL_MS);
+    };
+    this.heartbeatTimer = this.clock.setTimeout(tick, HEARTBEAT_INTERVAL_MS);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer !== null) {
+      this.clock.clearTimeout(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+
+  private handleStatus(status: TransportStatus, detail?: string): void {
+    if (status === 'open') {
+      this.emit({ status, lastError: null });
+      this.send({
+        type: 'hello',
+        roomCode: this.roomCode,
+        sessionToken: this.sessionToken,
+        name: this.playerName,
+        preferredColor: this.preferredColor,
+        ...(this.spectate ? { spectate: true } : {}),
+      });
+      this.startHeartbeat();
+      return;
+    }
+    this.stopHeartbeat();
+    this.emit({
+      status,
+      ...(detail ? { lastError: { code: 'TRANSPORT_ERROR', message: detail } } : {}),
+    });
+  }
+
+  private handleRawMessage(raw: unknown): void {
+    const parsed = parseServerEnvelope(raw);
+    if (!parsed.ok) {
+      this.emit({
+        lastError: { code: parsed.error.code, message: parsed.error.message },
+      });
+      return;
+    }
+    this.handleServerMessage(parsed.value);
+  }
+
+  private handleServerMessage(msg: ServerMessage): void {
+    switch (msg.type) {
+      case 'welcome':
+        this.emit({
+          seatId: msg.seatId,
+          lobby: msg.lobby,
+          view: msg.snapshot,
+          lastError: null,
+        });
+        return;
+
+      case 'lobby.state':
+        this.emit({ lobby: msg.lobby });
+        return;
+
+      case 'game.snapshot':
+        this.emit({ view: msg.view, lastError: null });
+        return;
+
+      case 'game.events': {
+        const localVersion = this.state.view?.version ?? null;
+        if (localVersion !== null && msg.fromVersion !== localVersion && msg.toVersion > localVersion) {
+          this.send({ type: 'sync.request', sinceVersion: localVersion });
+        }
+        this.emit({
+          view: msg.view,
+          lastEvents: msg.events,
+          lastError: null,
+        });
+        return;
+      }
+
+      case 'command.rejected':
+        this.emit({
+          lastError: {
+            code: msg.code,
+            message: `Jogada rejeitada (${msg.rule}: ${msg.code}).`,
+          },
+        });
+        return;
+
+      case 'chat.message':
+        this.emit({ chat: [...this.state.chat.slice(-99), msg.message] });
+        return;
+
+      case 'presence':
+        this.emit({ presence: msg.seats });
+        return;
+
+      case 'error':
+        this.emit({ lastError: { code: msg.code, message: msg.message } });
+        return;
+
+      case 'pong':
+        return;
+    }
+  }
+
+  setReady(ready: boolean): void {
+    this.send({ type: 'lobby.setReady', ready });
+  }
+
+  updateRules(rules: Partial<GameRules>): void {
+    this.send({ type: 'lobby.updateRules', rules });
+  }
+
+  addBot(difficulty?: BotDifficulty): void {
+    this.send(
+      difficulty === undefined
+        ? { type: 'lobby.addBot' }
+        : { type: 'lobby.addBot', difficulty }
+    );
+  }
+
+  removeBot(botId: PlayerId): void {
+    this.send({ type: 'lobby.removeBot', botId });
+  }
+
+  startGame(): void {
+    this.send({ type: 'lobby.start' });
+  }
+
+  sendCommand(command: ClientCommandIntent): number {
+    this.seq++;
+    this.send({ type: 'command', seq: this.seq, command });
+    return this.seq;
+  }
+
+  sendChat(text: string): void {
+    this.send({ type: 'chat', text });
+  }
+
+  dispose(): void {
+    this.stopHeartbeat();
+    for (const unsub of this.unsubscribers) unsub();
+    this.unsubscribers.length = 0;
+    this.listeners.clear();
+    this.transport.close();
+  }
+}

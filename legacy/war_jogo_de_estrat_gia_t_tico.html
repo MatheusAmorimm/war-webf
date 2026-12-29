@@ -1,0 +1,2486 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WAR Tático — Multiplayer Online</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Rajdhani:wght@600;700&display=swap"
+    rel="stylesheet">
+  <style>
+    :root {
+      --bg-deep: #050a13;
+      --bg-panel: #0c1524;
+      --bg-card: #122036;
+      --border-metal: #233550;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: var(--bg-deep);
+      color: #e2e8f0;
+      margin: 0;
+      overflow-x: hidden;
+    }
+
+    .font-tactical {
+      font-family: 'Rajdhani', sans-serif;
+      letter-spacing: 0.04em;
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: #08101e;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: #263854;
+      border-radius: 3px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3b537a;
+    }
+
+    .war-map-bg {
+      background:
+        radial-gradient(circle at 50% 45%, rgba(14, 34, 64, 0.92) 0%, rgba(5, 10, 20, 0.99) 100%),
+        linear-gradient(rgba(56, 189, 248, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.035) 1px, transparent 1px);
+      background-size: 100% 100%, 38px 38px, 38px 38px;
+    }
+
+    .territory-path {
+      transition: filter 0.16s ease, stroke-width 0.16s ease, opacity 0.16s ease;
+      cursor: pointer;
+    }
+
+    .territory-path:hover {
+      filter: brightness(1.25);
+    }
+
+    .territory-selected {
+      filter: brightness(1.38) drop-shadow(0 0 8px rgba(255, 255, 255, 0.9));
+      stroke: #ffffff !important;
+      stroke-width: 3px !important;
+    }
+
+    .territory-target-attack {
+      stroke: #ef4444 !important;
+      stroke-width: 3px !important;
+      animation: pulseAttack 1.05s infinite ease-in-out;
+    }
+
+    .territory-target-fortify {
+      stroke: #22d3ee !important;
+      stroke-width: 3px !important;
+      animation: pulseFortify 1.05s infinite ease-in-out;
+    }
+
+    @keyframes pulseAttack {
+
+      0%,
+      100% {
+        filter: brightness(1.05) drop-shadow(0 0 4px rgba(239, 68, 68, 0.7));
+      }
+
+      50% {
+        filter: brightness(1.35) drop-shadow(0 0 12px rgba(239, 68, 68, 1));
+      }
+    }
+
+    @keyframes pulseFortify {
+
+      0%,
+      100% {
+        filter: brightness(1.05) drop-shadow(0 0 4px rgba(34, 211, 238, 0.7));
+      }
+
+      50% {
+        filter: brightness(1.3) drop-shadow(0 0 12px rgba(34, 211, 238, 1));
+      }
+    }
+
+    @keyframes diceRoll {
+      0% {
+        transform: rotate(0deg) scale(0.65);
+        opacity: 0.4;
+      }
+
+      45% {
+        transform: rotate(190deg) scale(1.16);
+        opacity: 1;
+      }
+
+      75% {
+        transform: rotate(340deg) scale(0.95);
+      }
+
+      100% {
+        transform: rotate(360deg) scale(1);
+      }
+    }
+
+    .dice-anim {
+      animation: diceRoll 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .btn-tactical {
+      transition: all 0.14s ease;
+    }
+
+    .btn-tactical:active:not(:disabled) {
+      transform: translateY(1px) scale(0.98);
+    }
+
+    .sea-route {
+      stroke: rgba(148, 163, 184, 0.42);
+      stroke-width: 1.5;
+      stroke-dasharray: 5 5;
+      fill: none;
+      pointer-events: none;
+    }
+
+    .troop-badge,
+    .territory-label {
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .territory-label {
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.98), 0 0 6px rgba(0, 0, 0, 0.9);
+    }
+  </style>
+</head>
+
+<body class="min-h-screen flex flex-col">
+
+  <!-- ==================== TELA INICIAL / LOBBY ==================== -->
+  <div id="screen-lobby" class="min-h-screen flex flex-col items-center justify-center p-4 war-map-bg">
+    <div
+      class="w-full max-w-4xl bg-[#0c1524]/95 border border-[#233550] rounded-2xl shadow-2xl overflow-hidden backdrop-blur-md">
+      <!-- Cabeçalho -->
+      <div
+        class="p-6 sm:p-8 border-b border-[#233550] bg-gradient-to-r from-[#091222] via-[#12223d] to-[#091222] flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div
+            class="w-14 h-14 rounded-xl bg-gradient-to-br from-amber-500 to-red-600 flex items-center justify-center shadow-lg shadow-amber-500/20 border border-amber-300/30">
+            <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round"
+                d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="font-tactical text-3xl sm:text-4xl font-bold tracking-wider text-white">WAR <span
+                class="text-amber-400">TÁTICO</span></h1>
+            <p class="text-xs sm:text-sm text-slate-400">42 Territórios Clássicos • Multiplayer Online P2P (PeerJS)
+              &amp; Local</p>
+          </div>
+        </div>
+        <div id="peer-status-badge"
+          class="px-3 py-1.5 rounded-full text-xs font-medium bg-slate-800/80 border border-slate-700 text-slate-300 flex items-center gap-2">
+          <span id="peer-status-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span id="peer-status-text">PeerJS WebRTC Pronto</span>
+        </div>
+      </div>
+
+      <div class="p-6 sm:p-8">
+        <!-- Menu Principal -->
+        <div id="lobby-menu" class="space-y-6">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <button onclick="showLobbyPanel('create-online')"
+              class="btn-tactical group text-left p-5 rounded-xl bg-[#122036] hover:bg-[#192b49] border border-[#233550] hover:border-amber-500/60 shadow-lg">
+              <div
+                class="w-10 h-10 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                </svg>
+              </div>
+              <h2 class="font-tactical text-xl font-bold text-white">Criar Sala Online</h2>
+              <p class="text-xs text-slate-400 mt-1">Gere um código de sala e um link de convite para jogar em tempo
+                real com amigos.</p>
+            </button>
+
+            <button onclick="showLobbyPanel('join-online')"
+              class="btn-tactical group text-left p-5 rounded-xl bg-[#122036] hover:bg-[#192b49] border border-[#233550] hover:border-cyan-500/60 shadow-lg">
+              <div
+                class="w-10 h-10 rounded-lg bg-cyan-500/15 text-cyan-400 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round"
+                    d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
+                </svg>
+              </div>
+              <h2 class="font-tactical text-xl font-bold text-white">Entrar na Sala</h2>
+              <p class="text-xs text-slate-400 mt-1">Digite o código da sala ou use o link de convite enviado pelo
+                anfitrião.</p>
+            </button>
+
+            <button onclick="showLobbyPanel('local-setup')"
+              class="btn-tactical group text-left p-5 rounded-xl bg-[#122036] hover:bg-[#192b49] border border-[#233550] hover:border-emerald-500/60 shadow-lg">
+              <div
+                class="w-10 h-10 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round"
+                    d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                </svg>
+              </div>
+              <h2 class="font-tactical text-xl font-bold text-white">Modo Local / vs IA</h2>
+              <p class="text-xs text-slate-400 mt-1">Jogue solo contra Bots táticos ou passe o mouse com amigos no mesmo
+                PC.</p>
+            </button>
+          </div>
+
+          <div
+            class="p-4 rounded-xl bg-[#09111f] border border-[#1d2e49] flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+            <div class="flex items-center gap-2">
+              <span class="text-amber-400 font-bold">★</span>
+              <span>Regras Oficiais Grow • Objetivos Secretos Privados • Ataque Rápido • Chat Online</span>
+            </div>
+            <button onclick="openModal('modal-rules')"
+              class="text-cyan-400 hover:text-cyan-300 font-semibold underline underline-offset-2">Ver Regras &amp;
+              Bônus</button>
+          </div>
+        </div>
+
+        <!-- Painel: Criar Sala Online -->
+        <div id="panel-create-online" class="hidden space-y-5">
+          <div class="flex items-center justify-between">
+            <h2 class="font-tactical text-2xl font-bold text-amber-400">Criar Sala Online (Host)</h2>
+            <button onclick="showLobbyPanel('menu')"
+              class="text-xs text-slate-400 hover:text-white px-3 py-1.5 rounded-lg bg-slate-800">← Voltar</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1.5">Seu Nome de Comandante</label>
+              <input id="create-player-name" type="text" maxlength="16" placeholder="Ex: General Silva"
+                value="Comandante"
+                class="w-full px-3.5 py-2.5 rounded-lg bg-[#08101e] border border-[#233550] text-white focus:outline-none focus:border-amber-500 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1.5">Modo de Vitória</label>
+              <select id="create-victory-mode"
+                class="w-full px-3.5 py-2.5 rounded-lg bg-[#08101e] border border-[#233550] text-white focus:outline-none focus:border-amber-500 text-sm">
+                <option value="objective">Objetivo Secreto (Clássico)</option>
+                <option value="domination">Dominação Total (42 Territórios)</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-2">Cor do seu Exército</label>
+            <div id="create-color-picker" class="flex flex-wrap gap-2"></div>
+          </div>
+          <div class="pt-2 flex justify-end">
+            <button id="btn-create-room" onclick="createOnlineRoom()"
+              class="btn-tactical px-6 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20">
+              Criar Sala e Gerar Código
+            </button>
+          </div>
+        </div>
+
+        <!-- Painel: Entrar na Sala -->
+        <div id="panel-join-online" class="hidden space-y-5">
+          <div class="flex items-center justify-between">
+            <h2 class="font-tactical text-2xl font-bold text-cyan-400">Entrar em Sala Online</h2>
+            <button onclick="showLobbyPanel('menu')"
+              class="text-xs text-slate-400 hover:text-white px-3 py-1.5 rounded-lg bg-slate-800">← Voltar</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1.5">Código da Sala (6 caracteres)</label>
+              <input id="join-room-code" type="text" maxlength="6" placeholder="EX: A7K9P2"
+                class="w-full px-3.5 py-2.5 rounded-lg bg-[#08101e] border border-[#233550] text-white uppercase tracking-widest font-mono text-base focus:outline-none focus:border-cyan-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1.5">Seu Nome de Comandante</label>
+              <input id="join-player-name" type="text" maxlength="16" placeholder="Ex: Marechal Ana"
+                value="Estrategista"
+                class="w-full px-3.5 py-2.5 rounded-lg bg-[#08101e] border border-[#233550] text-white focus:outline-none focus:border-cyan-500 text-sm" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-2">Cor Preferida</label>
+            <div id="join-color-picker" class="flex flex-wrap gap-2"></div>
+          </div>
+          <div class="pt-2 flex justify-end">
+            <button id="btn-join-room" onclick="joinOnlineRoom()"
+              class="btn-tactical px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold text-sm shadow-lg shadow-cyan-500/20">
+              Conectar à Sala
+            </button>
+          </div>
+        </div>
+
+        <!-- Painel: Sala de Espera Online -->
+        <div id="panel-online-waiting" class="hidden space-y-5">
+          <div
+            class="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 rounded-xl bg-[#08101e] border border-amber-500/35">
+            <div>
+              <p class="text-xs text-slate-400 uppercase tracking-wider">Código da Sala</p>
+              <div class="flex flex-wrap items-center gap-2 mt-1">
+                <span id="waiting-room-code"
+                  class="font-mono text-3xl font-extrabold tracking-widest text-amber-400 mr-1">------</span>
+                <button onclick="copyRoomCode()"
+                  class="btn-tactical px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-semibold border border-amber-500/40">
+                  📋 Copiar Código
+                </button>
+                <button onclick="copyInviteLink()"
+                  class="btn-tactical px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 text-xs font-semibold border border-cyan-500/40">
+                  🔗 Copiar Link de Convite
+                </button>
+              </div>
+            </div>
+            <div class="text-left md:text-right">
+              <p class="text-xs text-slate-400">Modo de Vitória</p>
+              <p id="waiting-victory-mode" class="text-sm font-bold text-white">Objetivo Secreto</p>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-sm font-bold text-slate-200">Jogadores Conectados (<span
+                  id="waiting-player-count">0</span>/6)</h3>
+              <button id="btn-add-online-bot" onclick="addBotToOnlineRoom()"
+                class="hidden btn-tactical px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-400/40 text-indigo-200 text-xs font-semibold">
+                + Adicionar Bot (IA)
+              </button>
+            </div>
+            <div id="waiting-players-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+          </div>
+
+          <div class="flex items-center justify-between pt-3 border-t border-[#233550]">
+            <button onclick="leaveOnlineRoom()"
+              class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold">Sair
+              da Sala</button>
+            <div id="waiting-host-controls" class="hidden">
+              <button onclick="startOnlineGame()"
+                class="btn-tactical px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-slate-950 font-bold text-sm shadow-lg">
+                Iniciar Partida!
+              </button>
+            </div>
+            <div id="waiting-guest-msg" class="hidden text-xs text-amber-300 animate-pulse">
+              Aguardando o anfitrião iniciar a partida...
+            </div>
+          </div>
+        </div>
+
+        <!-- Painel: Jogo Local -->
+        <div id="panel-local-setup" class="hidden space-y-5">
+          <div class="flex items-center justify-between">
+            <h2 class="font-tactical text-2xl font-bold text-emerald-400">Modo Local / vs IA</h2>
+            <button onclick="showLobbyPanel('menu')"
+              class="text-xs text-slate-400 hover:text-white px-3 py-1.5 rounded-lg bg-slate-800">← Voltar</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1.5">Modo de Vitória</label>
+              <select id="local-victory-mode"
+                class="w-full px-3.5 py-2.5 rounded-lg bg-[#08101e] border border-[#233550] text-white text-sm">
+                <option value="objective">Objetivo Secreto (Clássico)</option>
+                <option value="domination">Dominação Total (42 Territórios)</option>
+              </select>
+            </div>
+            <div class="flex items-end gap-2">
+              <button onclick="addLocalPlayer(false)"
+                class="flex-1 btn-tactical py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-white">+
+                Humano</button>
+              <button onclick="addLocalPlayer(true)"
+                class="flex-1 btn-tactical py-2.5 rounded-lg bg-indigo-900/60 hover:bg-indigo-800/70 border border-indigo-500/40 text-xs font-semibold text-indigo-200">+
+                Bot (IA)</button>
+            </div>
+          </div>
+          <div id="local-players-list" class="space-y-2"></div>
+          <div class="flex justify-end pt-2">
+            <button onclick="startLocalGame()"
+              class="btn-tactical px-7 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/20">
+              Iniciar Partida Local
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TELA DO JOGO (WAR ROOM) ==================== -->
+  <div id="screen-game" class="hidden h-screen flex flex-col overflow-hidden bg-[#050a13]">
+    <!-- Barra Superior -->
+    <header
+      class="shrink-0 bg-[#0c1524] border-b border-[#233550] px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 z-20">
+      <div class="flex items-center gap-2.5">
+        <span class="font-tactical text-xl font-bold text-white tracking-wider">WAR</span>
+        <span id="hud-room-badge"
+          class="hidden px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-xs cursor-pointer"
+          onclick="copyRoomCode()" title="Clique para copiar">SALA: ------</span>
+        <div class="h-4 w-px bg-[#233550] hidden sm:block"></div>
+        <div class="flex items-center gap-2 text-xs sm:text-sm">
+          <span class="text-slate-400">Turno <strong id="hud-turn" class="text-white">1</strong></span>
+          <span class="text-slate-600">•</span>
+          <div class="flex items-center gap-1.5">
+            <span id="hud-player-dot" class="w-3 h-3 rounded-full border border-white/50"></span>
+            <strong id="hud-player-name" class="text-white truncate max-w-[130px]">Jogador</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Indicador de Fase -->
+      <div
+        class="flex items-center gap-1 bg-[#060c18] p-1 rounded-lg border border-[#1d2e49] text-[11px] sm:text-xs font-semibold">
+        <span id="phase-pill-reinforce" class="px-2.5 py-1 rounded-md transition-colors">1. Reforço</span>
+        <span id="phase-pill-attack" class="px-2.5 py-1 rounded-md transition-colors">2. Ataque</span>
+        <span id="phase-pill-fortify" class="px-2.5 py-1 rounded-md transition-colors">3. Remanejar</span>
+      </div>
+
+      <!-- Botões Utilitários -->
+      <div class="flex items-center gap-1.5">
+        <button onclick="openObjectiveModal()"
+          class="btn-tactical px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center gap-1">
+          <span>🎯</span> <span class="hidden md:inline">Objetivo</span>
+        </button>
+        <button onclick="openCardsModal()"
+          class="btn-tactical px-2.5 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-300 text-xs font-semibold flex items-center gap-1">
+          <span>🃏</span> <span class="hidden md:inline">Cartas</span> (<span id="hud-cards-count">0</span>)
+        </button>
+        <button id="btn-mute" onclick="toggleMute()" title="Som Ligado/Desligado"
+          class="btn-tactical px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold">
+          🔊
+        </button>
+        <button onclick="openModal('modal-rules')"
+          class="btn-tactical px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold">
+          ?
+        </button>
+        <button onclick="confirmExitGame()"
+          class="btn-tactical px-2.5 py-1.5 rounded-lg bg-red-950/60 hover:bg-red-900/70 border border-red-800/50 text-red-300 text-xs font-semibold">
+          Sair
+        </button>
+      </div>
+    </header>
+
+    <!-- Área Principal: Mapa + Painel Lateral -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+      <!-- Container do Mapa SVG -->
+      <main id="map-viewport"
+        class="relative flex-1 war-map-bg overflow-hidden flex items-center justify-center p-1 sm:p-2">
+        <!-- Dica de Ação -->
+        <div id="map-instruction-banner"
+          class="absolute top-2 left-1/2 -translate-x-1/2 z-10 px-4 py-1.5 rounded-full bg-[#0c1524]/92 border border-[#2d4366] text-xs sm:text-sm font-medium text-slate-100 shadow-lg backdrop-blur-sm pointer-events-none text-center max-w-[92%]">
+          Carregando mapa...
+        </div>
+
+        <!-- Controles de Zoom -->
+        <div
+          class="absolute bottom-2 right-2 z-10 flex items-center gap-1 bg-[#09111f]/90 border border-[#1f314d] rounded-lg p-1 text-xs">
+          <button onclick="zoomMap(1.15)"
+            class="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 text-white font-bold">+</button>
+          <button onclick="zoomMap(0.87)"
+            class="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 text-white font-bold">−</button>
+          <button onclick="resetZoom()"
+            class="px-2 h-7 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold">100%</button>
+        </div>
+
+        <!-- Legenda de Continentes -->
+        <div
+          class="hidden sm:flex absolute bottom-2 left-2 z-10 flex-wrap gap-1.5 bg-[#09111f]/88 border border-[#1f314d] rounded-lg px-2.5 py-1.5 text-[10px] text-slate-300 backdrop-blur-sm">
+          <span><b class="text-emerald-400">Am. Sul</b> +2</span>
+          <span class="text-slate-600">|</span>
+          <span><b class="text-purple-400">Oceania</b> +2</span>
+          <span class="text-slate-600">|</span>
+          <span><b class="text-amber-400">África</b> +3</span>
+          <span class="text-slate-600">|</span>
+          <span><b class="text-orange-400">Am. Norte</b> +5</span>
+          <span class="text-slate-600">|</span>
+          <span><b class="text-sky-400">Europa</b> +5</span>
+          <span class="text-slate-600">|</span>
+          <span><b class="text-rose-400">Ásia</b> +7</span>
+        </div>
+
+        <!-- Tooltip do Território -->
+        <div id="map-tooltip"
+          class="hidden fixed z-50 pointer-events-none px-3 py-2 rounded-lg bg-[#08101e]/95 border border-slate-600 shadow-xl text-xs max-w-[240px]">
+          <div id="tt-name" class="font-bold text-white text-sm"></div>
+          <div id="tt-continent" class="text-slate-400 text-[11px]"></div>
+          <div id="tt-owner" class="mt-1 font-medium"></div>
+          <div id="tt-adj" class="mt-1 text-[10px] text-slate-400 leading-tight"></div>
+        </div>
+
+        <!-- SVG do Mapa Mundi (42 Territórios) -->
+        <svg id="war-map-svg" viewBox="0 0 1200 620"
+          class="w-full h-full max-w-[1360px] max-h-full select-none transition-transform duration-150">
+          <g id="svg-pan-group">
+            <g id="svg-sea-routes"></g>
+            <g id="svg-territories"></g>
+            <g id="svg-labels"></g>
+          </g>
+        </svg>
+      </main>
+
+      <!-- Painel Lateral Tático -->
+      <aside
+        class="w-full lg:w-80 xl:w-84 shrink-0 bg-[#0c1524] border-t lg:border-t-0 lg:border-l border-[#233550] flex flex-col max-h-[40vh] lg:max-h-none overflow-hidden">
+        <!-- Controles da Fase Atual -->
+        <div class="p-3 border-b border-[#233550] bg-[#101c30] space-y-2.5 shrink-0">
+          <div class="flex items-center justify-between">
+            <span id="sidebar-phase-title" class="font-tactical text-lg font-bold text-amber-400">FASE DE REFORÇO</span>
+            <span id="sidebar-reinforce-badge"
+              class="hidden px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-extrabold text-xs">
+              +<span id="sidebar-reinforce-count">0</span> tropas
+            </span>
+          </div>
+
+          <div id="reinforce-quick-controls" class="hidden flex items-center gap-1.5 text-xs">
+            <span class="text-slate-400">Alocar:</span>
+            <button onclick="setDeployAmount(1)" id="btn-deploy-1"
+              class="px-2.5 py-1 rounded bg-amber-500 text-slate-950 font-bold">+1</button>
+            <button onclick="setDeployAmount(5)" id="btn-deploy-5"
+              class="px-2.5 py-1 rounded bg-slate-800 text-slate-300 font-bold">+5</button>
+            <button onclick="setDeployAmount(99)" id="btn-deploy-all"
+              class="px-2.5 py-1 rounded bg-slate-800 text-slate-300 font-bold">Tudo</button>
+            <span class="text-[10px] text-slate-500 ml-auto">(Shift=+5)</span>
+          </div>
+
+          <button id="btn-next-phase" onclick="requestNextPhase()"
+            class="w-full btn-tactical py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-bold text-sm shadow-md">
+            Avançar para Ataque →
+          </button>
+        </div>
+
+        <!-- Lista de Jogadores -->
+        <div class="p-3 border-b border-[#233550] shrink-0">
+          <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Exércitos em Campo</h3>
+          <div id="sidebar-players" class="space-y-1.5 max-h-36 lg:max-h-48 overflow-y-auto pr-1"></div>
+        </div>
+
+        <!-- Abas: Log de Batalhas / Chat Online -->
+        <div class="flex-1 flex flex-col min-h-0 p-3">
+          <div class="flex items-center gap-1.5 mb-2 shrink-0">
+            <button id="tab-btn-log" onclick="switchSidebarTab('log')"
+              class="flex-1 py-1 rounded-lg bg-slate-800 text-white text-xs font-bold">📜 Log</button>
+            <button id="tab-btn-chat" onclick="switchSidebarTab('chat')"
+              class="flex-1 py-1 rounded-lg bg-[#08101e] text-slate-400 text-xs font-bold">💬 Chat <span
+                id="chat-unread-dot" class="hidden inline-block w-2 h-2 rounded-full bg-amber-400 ml-1"></span></button>
+          </div>
+
+          <!-- Log -->
+          <div id="sidebar-tab-log" class="flex-1 overflow-y-auto space-y-1.5 text-xs pr-1"></div>
+
+          <!-- Chat -->
+          <div id="sidebar-tab-chat" class="hidden flex-1 flex flex-col min-h-0">
+            <div id="chat-messages" class="flex-1 overflow-y-auto space-y-1.5 text-xs pr-1 mb-2"></div>
+            <form onsubmit="sendChatMessage(event)" class="flex gap-1.5 shrink-0">
+              <input id="chat-input" type="text" maxlength="120" placeholder="Mensagem..."
+                class="flex-1 px-2.5 py-1.5 rounded-lg bg-[#08101e] border border-[#233550] text-xs text-white focus:outline-none focus:border-amber-500" />
+              <button type="submit"
+                class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs">Enviar</button>
+            </form>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ==================== MODAIS ==================== -->
+
+  <!-- Modal de Combate -->
+  <div id="modal-combat"
+    class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-[#0c1524] border border-[#2d4366] rounded-2xl shadow-2xl overflow-hidden">
+      <div
+        class="px-5 py-3.5 bg-gradient-to-r from-red-950/80 via-[#122036] to-amber-950/60 border-b border-[#233550] flex items-center justify-between">
+        <h3 class="font-tactical text-xl font-bold text-white tracking-wide">⚔️ COMBATE TÁTICO</h3>
+        <button onclick="closeCombatModal()" class="text-slate-400 hover:text-white text-lg font-bold">&times;</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div class="grid grid-cols-2 gap-3 text-center">
+          <div class="p-3 rounded-xl bg-red-950/30 border border-red-500/35">
+            <div class="text-[11px] uppercase tracking-wider text-red-400 font-bold">Ataque</div>
+            <div id="combat-atk-name" class="font-bold text-white text-sm truncate mt-0.5">Brasil</div>
+            <div class="text-2xl font-extrabold text-white mt-1"><span id="combat-atk-troops">5</span> <span
+                class="text-xs font-normal text-slate-400">tropas</span></div>
+          </div>
+          <div class="p-3 rounded-xl bg-amber-950/30 border border-amber-500/35">
+            <div class="text-[11px] uppercase tracking-wider text-amber-400 font-bold">Defesa</div>
+            <div id="combat-def-name" class="font-bold text-white text-sm truncate mt-0.5">Argentina</div>
+            <div class="text-2xl font-extrabold text-white mt-1"><span id="combat-def-troops">3</span> <span
+                class="text-xs font-normal text-slate-400">tropas</span></div>
+          </div>
+        </div>
+
+        <div
+          class="p-3.5 rounded-xl bg-[#070e1a] border border-[#1f314d] min-h-[104px] flex flex-col justify-center gap-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-red-400 w-16">Ataque:</span>
+            <div id="combat-atk-dice" class="flex gap-2 justify-center flex-1"></div>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-amber-400 w-16">Defesa:</span>
+            <div id="combat-def-dice" class="flex gap-2 justify-center flex-1"></div>
+          </div>
+          <div id="combat-result-text"
+            class="text-center text-xs font-semibold text-slate-300 pt-1 border-t border-slate-800">
+            Escolha quantos dados lançar (empate favorece a defesa).
+          </div>
+        </div>
+
+        <div id="combat-controls" class="space-y-2.5">
+          <div class="flex items-center justify-center gap-2">
+            <button onclick="requestAttack(1)" id="btn-roll-1"
+              class="btn-tactical flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-xs shadow">1
+              Dado</button>
+            <button onclick="requestAttack(2)" id="btn-roll-2"
+              class="btn-tactical flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-xs shadow">2
+              Dados</button>
+            <button onclick="requestAttack(3)" id="btn-roll-3"
+              class="btn-tactical flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-xs shadow">3
+              Dados</button>
+          </div>
+          <button onclick="requestBlitzAttack()" id="btn-blitz"
+            class="w-full btn-tactical py-2 rounded-lg bg-gradient-to-r from-orange-600 to-red-700 hover:from-orange-500 hover:to-red-600 text-white font-bold text-xs shadow">
+            ⚡ Ataque Rápido (Até Conquistar ou Restar 1)
+          </button>
+          <button onclick="closeCombatModal()"
+            class="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold">Encerrar
+            Ataque</button>
+        </div>
+
+        <div id="combat-conquer-controls" class="hidden space-y-3 pt-1">
+          <div
+            class="p-2.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-emerald-300 text-center text-xs font-bold">
+            🏆 Território Conquistado! Quantas tropas deseja mover?
+          </div>
+          <div class="flex items-center gap-3">
+            <input id="conquer-slider" type="range" min="1" max="3" value="1"
+              oninput="document.getElementById('conquer-val').textContent=this.value"
+              class="flex-1 accent-emerald-500" />
+            <span id="conquer-val"
+              class="w-10 text-center font-extrabold text-lg text-white bg-slate-800 rounded-lg py-1">1</span>
+          </div>
+          <button onclick="requestConquestMove()"
+            class="w-full btn-tactical py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm">
+            Confirmar Ocupação
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Remanejamento -->
+  <div id="modal-fortify"
+    class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-[#0c1524] border border-cyan-500/40 rounded-2xl shadow-2xl p-5 space-y-4">
+      <h3 class="font-tactical text-xl font-bold text-cyan-400">🔄 REMANEJAR TROPAS</h3>
+      <p class="text-xs text-slate-300">
+        Mover de <strong id="fortify-from-name" class="text-white"></strong> para <strong id="fortify-to-name"
+          class="text-white"></strong>:
+      </p>
+      <div class="flex items-center gap-3">
+        <input id="fortify-slider" type="range" min="1" max="1" value="1"
+          oninput="document.getElementById('fortify-val').textContent=this.value" class="flex-1 accent-cyan-400" />
+        <span id="fortify-val"
+          class="w-10 text-center font-extrabold text-lg text-white bg-slate-800 rounded-lg py-1">1</span>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="closeModal('modal-fortify')"
+          class="flex-1 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold">Cancelar</button>
+        <button onclick="requestFortifyMove()"
+          class="flex-1 btn-tactical py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs">Mover
+          Tropas</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Cartas -->
+  <div id="modal-cards"
+    class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-[#0c1524] border border-indigo-500/40 rounded-2xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 bg-[#122036] border-b border-[#233550] flex items-center justify-between">
+        <div>
+          <h3 class="font-tactical text-xl font-bold text-indigo-300">🃏 CARTAS DE TERRITÓRIO</h3>
+          <p class="text-[11px] text-slate-400">Próxima troca vale <strong id="cards-next-bonus"
+              class="text-amber-400">4</strong> exércitos (+2 no território se for seu)</p>
+        </div>
+        <button onclick="closeModal('modal-cards')"
+          class="text-slate-400 hover:text-white text-lg font-bold">&times;</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div id="cards-container" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 min-h-[110px]"></div>
+        <div class="text-xs text-slate-400 text-center">Selecione 3 cartas com figuras iguais (▲ ■ ●) ou 3 diferentes.
+          Coringa (★) substitui qualquer figura.</div>
+        <div class="flex justify-end gap-2">
+          <button onclick="closeModal('modal-cards')"
+            class="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-xs font-semibold">Fechar</button>
+          <button id="btn-trade-cards" onclick="requestTradeCards()" disabled
+            class="btn-tactical px-5 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-white font-bold text-xs">
+            Trocar Cartas Selecionadas
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Objetivo Secreto -->
+  <div id="modal-objective"
+    class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      class="w-full max-w-md bg-[#0c1524] border border-amber-500/40 rounded-2xl shadow-2xl p-6 text-center space-y-4">
+      <div
+        class="w-12 h-12 mx-auto rounded-full bg-amber-500/15 text-amber-400 flex items-center justify-center text-2xl">
+        🎯</div>
+      <h3 class="font-tactical text-2xl font-bold text-amber-400">OBJETIVO SECRETO</h3>
+      <p id="obj-player-label" class="text-xs text-slate-400"></p>
+      <div id="obj-hidden-box" class="p-5 rounded-xl bg-[#070e1a] border border-slate-700 space-y-3">
+        <p class="text-xs text-slate-400">Clique abaixo para espiar seu objetivo secreto.</p>
+        <button onclick="revealObjectiveText()"
+          class="btn-tactical px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs">
+          Revelar Objetivo
+        </button>
+      </div>
+      <div id="obj-revealed-box"
+        class="hidden p-5 rounded-xl bg-gradient-to-br from-amber-950/40 to-[#0a1220] border border-amber-500/50 space-y-3">
+        <p id="obj-text" class="text-base font-bold text-white leading-relaxed"></p>
+        <button onclick="hideObjectiveText()" class="text-xs text-amber-300 underline">Ocultar novamente</button>
+      </div>
+      <button onclick="closeModal('modal-objective')"
+        class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Fechar</button>
+    </div>
+  </div>
+
+  <!-- Modal de Regras -->
+  <div id="modal-rules"
+    class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      class="w-full max-w-xl bg-[#0c1524] border border-[#2d4366] rounded-2xl shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
+      <div class="px-5 py-3.5 bg-[#122036] border-b border-[#233550] flex items-center justify-between">
+        <h3 class="font-tactical text-xl font-bold text-white">📖 REGRAS CLÁSSICAS DO WAR (GROW)</h3>
+        <button onclick="closeModal('modal-rules')"
+          class="text-slate-400 hover:text-white text-lg font-bold">&times;</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4 text-xs sm:text-sm text-slate-300 leading-relaxed">
+        <div>
+          <h4 class="font-bold text-amber-400 mb-1">1. Fase de Reforços</h4>
+          <p>Receba <b>metade dos seus territórios</b> (mínimo 3) + <b>Bônus de Continentes</b>. Troque 3 cartas (iguais
+            ou todas diferentes; Coringa substitui qualquer uma) por 4, 6, 8, 10, 12, 15, 20, 25... exércitos. Com 5
+            cartas a troca é obrigatória. Se possuir o território de uma carta trocada, ganha +2 tropas diretamente
+            nele.</p>
+        </div>
+        <div>
+          <h4 class="font-bold text-red-400 mb-1">2. Fase de Ataque</h4>
+          <p>Selecione um território seu com <b>2+ tropas</b> e ataque um inimigo adjacente com até 3 dados vermelhos
+            contra até 3 amarelos. <b>Empate favorece a defesa.</b> Conquistar ao menos 1 território no turno garante 1
+            carta ao final da fase.</p>
+        </div>
+        <div>
+          <h4 class="font-bold text-cyan-400 mb-1">3. Fase de Remanejamento</h4>
+          <p>Mova tropas entre seus territórios adjacentes. Tropas recém-movidas não podem ser remanejadas novamente no
+            mesmo turno.</p>
+        </div>
+        <div class="p-3 rounded-xl bg-[#070e1a] border border-[#1f314d]">
+          <h4 class="font-bold text-white mb-2">Bônus de Continentes (42 Territórios)</h4>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+            <div class="p-2 rounded bg-emerald-950/40 border border-emerald-500/30"><b class="text-emerald-400">América
+                do Sul (4):</b> +2</div>
+            <div class="p-2 rounded bg-purple-950/40 border border-purple-500/30"><b class="text-purple-400">Oceania
+                (4):</b> +2</div>
+            <div class="p-2 rounded bg-amber-950/40 border border-amber-500/30"><b class="text-amber-400">África
+                (6):</b> +3</div>
+            <div class="p-2 rounded bg-orange-950/40 border border-orange-500/30"><b class="text-orange-400">América do
+                Norte (9):</b> +5</div>
+            <div class="p-2 rounded bg-sky-950/40 border border-sky-500/30"><b class="text-sky-400">Europa (7):</b> +5
+            </div>
+            <div class="p-2 rounded bg-rose-950/40 border border-rose-500/30"><b class="text-rose-400">Ásia (12):</b> +7
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Vitória -->
+  <div id="modal-victory"
+    class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div
+      class="w-full max-w-lg bg-gradient-to-b from-[#162542] to-[#0a1220] border-2 border-amber-400 rounded-2xl shadow-2xl p-6 sm:p-8 text-center space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="text-5xl">🏆</div>
+      <h2 class="font-tactical text-4xl font-bold text-amber-400 tracking-wider">VITÓRIA!</h2>
+      <p id="victory-winner-name" class="text-xl font-bold text-white"></p>
+      <p id="victory-reason" class="text-sm text-slate-300 bg-[#070e1a] p-3 rounded-xl border border-slate-700"></p>
+      <div class="text-left space-y-2">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">Objetivos Revelados &amp; Estatísticas
+        </h4>
+        <div id="victory-all-objectives" class="space-y-1.5 text-xs"></div>
+      </div>
+      <button onclick="exitToLobby()"
+        class="w-full btn-tactical py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm">
+        Voltar ao Menu Principal
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast & Confirmação Customizada -->
+  <div id="modal-toast"
+    class="hidden fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl bg-[#122036] border border-amber-500/50 text-white text-xs sm:text-sm font-medium shadow-2xl flex items-center gap-2.5">
+    <span id="toast-icon">ℹ️</span>
+    <span id="toast-msg"></span>
+  </div>
+
+  <div id="modal-confirm"
+    class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-[#0c1524] border border-[#2d4366] rounded-2xl p-5 space-y-4 text-center">
+      <p id="confirm-msg" class="text-sm text-slate-200 font-medium"></p>
+      <div class="flex gap-2">
+        <button onclick="closeModal('modal-confirm')"
+          class="flex-1 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold">Cancelar</button>
+        <button id="confirm-yes-btn"
+          class="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-xs">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==================== EFEITOS SONOROS (WEB AUDIO API) ====================
+    let soundMuted = false;
+    let audioCtx = null;
+
+    function getAudioCtx() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+
+    function playSound(type) {
+      if (soundMuted) return;
+      try {
+        const ctx = getAudioCtx();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        if (type === 'click') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.exponentialRampToValueAtTime(280, now + 0.06);
+          gain.gain.setValueAtTime(0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+          osc.start(now); osc.stop(now + 0.07);
+        } else if (type === 'dice') {
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(180, now);
+          osc.frequency.setValueAtTime(260, now + 0.05);
+          osc.frequency.setValueAtTime(150, now + 0.1);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+          osc.start(now); osc.stop(now + 0.16);
+        } else if (type === 'conquest') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(392, now);
+          osc.frequency.setValueAtTime(523.25, now + 0.1);
+          osc.frequency.setValueAtTime(659.25, now + 0.2);
+          gain.gain.setValueAtTime(0.1, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+          osc.start(now); osc.stop(now + 0.42);
+        } else if (type === 'turn') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(440, now);
+          osc.frequency.setValueAtTime(587.33, now + 0.09);
+          gain.gain.setValueAtTime(0.09, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+          osc.start(now); osc.stop(now + 0.25);
+        }
+      } catch (_) { }
+    }
+
+    function toggleMute() {
+      soundMuted = !soundMuted;
+      document.getElementById('btn-mute').textContent = soundMuted ? '🔇' : '🔊';
+    }
+
+    // ==================== DADOS DO MAPA (42 TERRITÓRIOS CLÁSSICOS) ====================
+    const CONTINENTS = {
+      sa: { name: 'América do Sul', bonus: 2, color: '#10b981' },
+      na: { name: 'América do Norte', bonus: 5, color: '#f97316' },
+      eu: { name: 'Europa', bonus: 5, color: '#38bdf8' },
+      af: { name: 'África', bonus: 3, color: '#f59e0b' },
+      as: { name: 'Ásia', bonus: 7, color: '#f43f5e' },
+      oc: { name: 'Oceania', bonus: 2, color: '#a855f7' }
+    };
+
+    const ARMY_COLORS = [
+      { id: 'red', name: 'Vermelho', hex: '#dc2626', light: '#fca5a5' },
+      { id: 'blue', name: 'Azul', hex: '#2563eb', light: '#93c5fd' },
+      { id: 'green', name: 'Verde', hex: '#16a34a', light: '#86efac' },
+      { id: 'yellow', name: 'Amarelo', hex: '#ca8a04', light: '#fde047' },
+      { id: 'black', name: 'Preto', hex: '#334155', light: '#cbd5e1' },
+      { id: 'purple', name: 'Roxo', hex: '#9333ea', light: '#d8b4fe' }
+    ];
+
+    // 42 Territórios Clássicos do WAR (viewBox 1200x620)
+    const TERRITORIES = [
+      // AMÉRICA DO NORTE (9)
+      { id: 'alasca', name: 'Alasca', cont: 'na', cx: 78, cy: 105, pts: '28,72 118,65 128,132 42,140', adj: ['mackenzie', 'vancouver', 'vladivostok'] },
+      { id: 'mackenzie', name: 'Mackenzie', cont: 'na', cx: 185, cy: 95, pts: '122,65 252,60 245,132 132,132', adj: ['alasca', 'vancouver', 'ottawa', 'groenlandia'] },
+      { id: 'groenlandia', name: 'Groenlândia', cont: 'na', cx: 345, cy: 68, pts: '295,28 402,25 392,108 308,104', adj: ['mackenzie', 'ottawa', 'labrador', 'islandia'] },
+      { id: 'vancouver', name: 'Vancouver', cont: 'na', cx: 145, cy: 168, pts: '92,136 198,136 192,198 98,198', adj: ['alasca', 'mackenzie', 'ottawa', 'california'] },
+      { id: 'ottawa', name: 'Ottawa', cont: 'na', cx: 238, cy: 168, pts: '202,136 276,136 270,198 196,198', adj: ['mackenzie', 'groenlandia', 'vancouver', 'labrador', 'california', 'novayork'] },
+      { id: 'labrador', name: 'Labrador', cont: 'na', cx: 312, cy: 165, pts: '279,134 348,138 338,194 274,196', adj: ['groenlandia', 'ottawa', 'novayork'] },
+      { id: 'california', name: 'Califórnia', cont: 'na', cx: 145, cy: 234, pts: '96,202 194,202 188,266 108,262', adj: ['vancouver', 'ottawa', 'novayork', 'mexico'] },
+      { id: 'novayork', name: 'Nova York', cont: 'na', cx: 246, cy: 234, pts: '198,202 302,198 282,266 192,266', adj: ['ottawa', 'labrador', 'california', 'mexico'] },
+      { id: 'mexico', name: 'México', cont: 'na', cx: 185, cy: 302, pts: '118,268 245,268 232,334 152,330', adj: ['california', 'novayork', 'venezuela'] },
+
+      // AMÉRICA DO SUL (4)
+      { id: 'venezuela', name: 'Venezuela', cont: 'sa', cx: 250, cy: 372, pts: '205,342 302,345 288,398 214,398', adj: ['mexico', 'peru', 'brasil'] },
+      { id: 'peru', name: 'Peru', cont: 'sa', cx: 244, cy: 438, pts: '214,402 276,402 270,476 214,468', adj: ['venezuela', 'brasil', 'argentina'] },
+      { id: 'brasil', name: 'Brasil', cont: 'sa', cx: 328, cy: 435, pts: '280,398 378,398 368,478 274,476', adj: ['venezuela', 'peru', 'argentina', 'argelia'] },
+      { id: 'argentina', name: 'Argentina', cont: 'sa', cx: 280, cy: 525, pts: '234,480 332,482 296,574 246,568', adj: ['peru', 'brasil'] },
+
+      // EUROPA (7)
+      { id: 'islandia', name: 'Islândia', cont: 'eu', cx: 436, cy: 96, pts: '405,78 468,78 462,116 408,116', adj: ['groenlandia', 'inglaterra', 'suecia'] },
+      { id: 'inglaterra', name: 'Inglaterra', cont: 'eu', cx: 454, cy: 168, pts: '422,138 488,138 482,196 425,194', adj: ['islandia', 'suecia', 'franca', 'alemanha'] },
+      { id: 'suecia', name: 'Suécia', cont: 'eu', cx: 542, cy: 100, pts: '498,64 592,64 584,136 504,136', adj: ['islandia', 'inglaterra', 'alemanha', 'moscou'] },
+      { id: 'franca', name: 'França', cont: 'eu', cx: 472, cy: 234, pts: '432,200 512,200 506,266 436,264', adj: ['inglaterra', 'alemanha', 'polonia', 'argelia'] },
+      { id: 'alemanha', name: 'Alemanha', cont: 'eu', cx: 542, cy: 178, pts: '492,140 584,140 578,210 515,210', adj: ['inglaterra', 'suecia', 'franca', 'polonia', 'moscou'] },
+      { id: 'polonia', name: 'Polônia', cont: 'eu', cx: 562, cy: 242, pts: '514,213 612,213 606,268 510,268', adj: ['franca', 'alemanha', 'moscou', 'egito', 'orientemedio'] },
+      { id: 'moscou', name: 'Moscou', cont: 'eu', cx: 642, cy: 162, pts: '588,92 695,92 690,224 612,218 586,140', adj: ['suecia', 'alemanha', 'polonia', 'omsk', 'aral', 'orientemedio'] },
+
+      // ÁFRICA (6)
+      { id: 'argelia', name: 'Argélia', cont: 'af', cx: 486, cy: 325, pts: '440,290 534,290 528,362 436,358', adj: ['brasil', 'franca', 'egito', 'congo', 'sudao'] },
+      { id: 'egito', name: 'Egito', cont: 'af', cx: 580, cy: 325, pts: '538,290 626,290 622,360 534,362', adj: ['polonia', 'argelia', 'sudao', 'orientemedio'] },
+      { id: 'congo', name: 'Congo', cont: 'af', cx: 492, cy: 404, pts: '442,364 540,366 536,440 452,438', adj: ['argelia', 'sudao', 'africasul'] },
+      { id: 'sudao', name: 'Sudão', cont: 'af', cx: 586, cy: 405, pts: '542,366 636,364 628,442 538,440', adj: ['argelia', 'egito', 'congo', 'africasul', 'madagascar'] },
+      { id: 'africasul', name: 'África do Sul', cont: 'af', cx: 545, cy: 494, pts: '490,446 610,446 580,544 510,538', adj: ['congo', 'sudao', 'madagascar'] },
+      { id: 'madagascar', name: 'Madagascar', cont: 'af', cx: 652, cy: 500, pts: '632,462 674,464 666,536 628,530', adj: ['sudao', 'africasul'] },
+
+      // ÁSIA (12)
+      { id: 'omsk', name: 'Omsk', cont: 'as', cx: 742, cy: 112, pts: '700,66 786,66 782,158 698,158', adj: ['moscou', 'dudinka', 'mongolia', 'aral', 'china'] },
+      { id: 'dudinka', name: 'Dudinka', cont: 'as', cx: 830, cy: 108, pts: '790,64 872,64 868,152 786,154', adj: ['omsk', 'siberia', 'tchita', 'mongolia'] },
+      { id: 'siberia', name: 'Sibéria', cont: 'as', cx: 922, cy: 102, pts: '876,62 972,62 968,144 872,146', adj: ['dudinka', 'vladivostok', 'tchita'] },
+      { id: 'vladivostok', name: 'Vladivostok', cont: 'as', cx: 1030, cy: 112, pts: '976,64 1088,70 1078,156 972,152', adj: ['siberia', 'tchita', 'china', 'japao', 'alasca'] },
+      { id: 'aral', name: 'Aral', cont: 'as', cx: 742, cy: 204, pts: '698,162 790,162 786,246 696,244', adj: ['moscou', 'omsk', 'china', 'india', 'orientemedio'] },
+      { id: 'mongolia', name: 'Mongólia', cont: 'as', cx: 842, cy: 196, pts: '794,158 892,158 888,234 790,236', adj: ['omsk', 'dudinka', 'tchita', 'china'] },
+      { id: 'tchita', name: 'Tchita', cont: 'as', cx: 942, cy: 192, pts: '896,150 990,152 986,232 892,232', adj: ['dudinka', 'siberia', 'vladivostok', 'mongolia', 'china'] },
+      { id: 'orientemedio', name: 'Oriente Médio', cont: 'as', cx: 690, cy: 306, pts: '638,252 746,252 740,356 640,352', adj: ['polonia', 'moscou', 'egito', 'aral', 'india'] },
+      { id: 'india', name: 'Índia', cont: 'as', cx: 794, cy: 332, pts: '750,256 840,256 828,396 752,380', adj: ['orientemedio', 'aral', 'china', 'vietna', 'sumatra'] },
+      { id: 'china', name: 'China', cont: 'as', cx: 922, cy: 282, pts: '844,238 1002,238 992,326 844,326', adj: ['omsk', 'aral', 'mongolia', 'tchita', 'vladivostok', 'india', 'vietna', 'japao'] },
+      { id: 'japao', name: 'Japão', cont: 'as', cx: 1072, cy: 256, pts: '1038,214 1106,214 1098,298 1034,294', adj: ['vladivostok', 'china'] },
+      { id: 'vietna', name: 'Vietnã', cont: 'as', cx: 925, cy: 374, pts: '846,332 996,332 982,408 852,406', adj: ['india', 'china', 'borneu'] },
+
+      // OCEANIA (4)
+      { id: 'sumatra', name: 'Sumatra', cont: 'oc', cx: 882, cy: 468, pts: '840,440 924,442 918,494 844,492', adj: ['india', 'australia'] },
+      { id: 'borneu', name: 'Bornéu', cont: 'oc', cx: 980, cy: 458, pts: '940,432 1020,432 1016,482 942,482', adj: ['vietna', 'novaguine', 'australia'] },
+      { id: 'novaguine', name: 'Nova Guiné', cont: 'oc', cx: 1078, cy: 462, pts: '1040,434 1118,438 1112,488 1038,486', adj: ['borneu', 'australia'] },
+      { id: 'australia', name: 'Austrália', cont: 'oc', cx: 1004, cy: 550, pts: '930,512 1084,512 1074,592 938,590', adj: ['sumatra', 'borneu', 'novaguine'] }
+    ];
+
+    const TERRITORY_MAP = Object.fromEntries(TERRITORIES.map(t => [t.id, t]));
+
+    // Garantir adjacências 100% simétricas
+    TERRITORIES.forEach(t => {
+      t.adj.forEach(adjId => {
+        const neighbor = TERRITORY_MAP[adjId];
+        if (neighbor && !neighbor.adj.includes(t.id)) neighbor.adj.push(t.id);
+      });
+    });
+
+    const SEA_ROUTES = [
+      ['groenlandia', 'islandia'],
+      ['islandia', 'inglaterra'],
+      ['islandia', 'suecia'],
+      ['brasil', 'argelia'],
+      ['franca', 'argelia'],
+      ['polonia', 'egito'],
+      ['africasul', 'madagascar'],
+      ['sudao', 'madagascar'],
+      ['india', 'sumatra'],
+      ['vietna', 'borneu'],
+      ['sumatra', 'australia'],
+      ['borneu', 'australia'],
+      ['novaguine', 'australia'],
+      ['borneu', 'novaguine'],
+      ['japao', 'vladivostok'],
+      ['japao', 'china'],
+      ['alasca', 'vladivostok', 'wrap']
+    ];
+
+    // ==================== ESTADO GLOBAL & MULTIPLAYER PEERJS ====================
+    let mode = 'local'; // 'local' | 'online'
+    let isHost = true;
+    let roomCode = null;
+    let myPlayerId = null;
+
+    // PeerJS
+    let peer = null;
+    let hostConn = null; // cliente -> host
+    let clientConns = {}; // host -> { playerId: DataConnection }
+    let lobbyState = null; // { code, victoryMode, players: [{ id, name, color, isBot, connected }] }
+
+    // Estado do jogo (Host mantém fullGameState; Clientes recebem viewGameState filtrado)
+    let fullGameState = null;
+    let gameState = null;
+
+    // UI State
+    let selectedTerritoryId = null;
+    let deployAmount = 1;
+    let combatState = null;
+    let fortifyState = null;
+    let selectedCardIndices = [];
+    let botTimeout = null;
+    let activeSidebarTab = 'log';
+    let mapScale = 1;
+
+    // Lobby Setup
+    let createSelectedColor = 'red';
+    let joinSelectedColor = 'blue';
+    let localSetupPlayers = [
+      { name: 'Jogador 1', color: 'red', isBot: false },
+      { name: 'Bot Napoleão', color: 'blue', isBot: true },
+      { name: 'Bot Sun Tzu', color: 'green', isBot: true }
+    ];
+
+    // ==================== UTILITÁRIOS ====================
+    function showToast(msg, icon = 'ℹ️') {
+      const el = document.getElementById('modal-toast');
+      document.getElementById('toast-icon').textContent = icon;
+      document.getElementById('toast-msg').textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+    function showConfirm(msg, onYes) {
+      document.getElementById('confirm-msg').textContent = msg;
+      document.getElementById('confirm-yes-btn').onclick = () => { closeModal('modal-confirm'); onYes(); };
+      openModal('modal-confirm');
+    }
+
+    function copyTextToClipboard(text, successMsg) {
+      const temp = document.createElement('textarea');
+      temp.value = text;
+      temp.style.position = 'fixed';
+      temp.style.opacity = '0';
+      document.body.appendChild(temp);
+      temp.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg, '📋');
+      } catch (_) {
+        showToast('Não foi possível copiar automaticamente.', '⚠️');
+      }
+      document.body.removeChild(temp);
+    }
+
+    function getColorObj(colorId) {
+      return ARMY_COLORS.find(c => c.id === colorId) || ARMY_COLORS[0];
+    }
+
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let c = '';
+      for (let i = 0; i < 6; i++) c += chars[Math.floor(Math.random() * chars.length)];
+      return c;
+    }
+
+    function setPeerStatus(text, colorClass) {
+      document.getElementById('peer-status-text').textContent = text;
+      document.getElementById('peer-status-dot').className = `w-2 h-2 rounded-full ${colorClass}`;
+    }
+
+    // ==================== LOBBY UI ====================
+    function renderColorPicker(containerId, selectedColor) {
+      const container = document.getElementById(containerId);
+      container.innerHTML = ARMY_COLORS.map(c => `
+        <button type="button" onclick="pickLobbyColor('${containerId}', '${c.id}')"
+          class="flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-semibold transition-all ${selectedColor === c.id ? 'border-white bg-slate-800 ring-2 ring-amber-400' : 'border-slate-700 bg-[#08101e] hover:border-slate-500'}">
+          <span class="w-4 h-4 rounded-full border border-white/30" style="background:${c.hex}"></span>
+          <span>${c.name}</span>
+        </button>
+      `).join('');
+    }
+
+    function pickLobbyColor(cid, col) {
+      if (cid === 'create-color-picker') { createSelectedColor = col; renderColorPicker(cid, col); }
+      if (cid === 'join-color-picker') { joinSelectedColor = col; renderColorPicker(cid, col); }
+    }
+
+    function showLobbyPanel(panel) {
+      ['lobby-menu', 'panel-create-online', 'panel-join-online', 'panel-online-waiting', 'panel-local-setup']
+        .forEach(id => document.getElementById(id).classList.add('hidden'));
+      const map = {
+        'menu': 'lobby-menu',
+        'create-online': 'panel-create-online',
+        'join-online': 'panel-join-online',
+        'online-waiting': 'panel-online-waiting',
+        'local-setup': 'panel-local-setup'
+      };
+      document.getElementById(map[panel]).classList.remove('hidden');
+      if (panel === 'create-online') renderColorPicker('create-color-picker', createSelectedColor);
+      if (panel === 'join-online') renderColorPicker('join-color-picker', joinSelectedColor);
+      if (panel === 'local-setup') renderLocalSetupPlayers();
+    }
+
+    function renderLocalSetupPlayers() {
+      const list = document.getElementById('local-players-list');
+      list.innerHTML = localSetupPlayers.map((p, idx) => {
+        const col = getColorObj(p.color);
+        return `
+          <div class="flex items-center gap-2 p-2.5 rounded-xl bg-[#08101e] border border-[#233550]">
+            <select onchange="changeLocalColor(${idx}, this.value)" class="px-2 py-1.5 rounded-lg bg-[#122036] border border-slate-700 text-xs font-semibold text-white">
+              ${ARMY_COLORS.map(c => `<option value="${c.id}" ${c.id === p.color ? 'selected' : ''}>${c.name}</option>`).join('')}
+            </select>
+            <span class="w-3.5 h-3.5 rounded-full shrink-0 border border-white/30" style="background:${col.hex}"></span>
+            <input type="text" value="${p.name}" maxlength="16" onchange="changeLocalName(${idx}, this.value)"
+              class="flex-1 bg-transparent border-b border-slate-700 focus:border-emerald-400 outline-none text-sm text-white px-1 py-0.5" />
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${p.isBot ? 'bg-indigo-500/20 text-indigo-300' : 'bg-emerald-500/20 text-emerald-300'}">${p.isBot ? 'BOT' : 'HUMANO'}</span>
+            ${localSetupPlayers.length > 2 ? `<button onclick="removeLocalPlayer(${idx})" class="text-slate-500 hover:text-red-400 px-1.5 font-bold">&times;</button>` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function changeLocalColor(idx, col) { localSetupPlayers[idx].color = col; renderLocalSetupPlayers(); }
+    function changeLocalName(idx, val) { localSetupPlayers[idx].name = val.trim() || `Jogador ${idx + 1}`; }
+    function removeLocalPlayer(idx) { localSetupPlayers.splice(idx, 1); renderLocalSetupPlayers(); }
+
+    function addLocalPlayer(isBot) {
+      if (localSetupPlayers.length >= 6) return showToast('Máximo de 6 jogadores!', '⚠️');
+      const used = localSetupPlayers.map(p => p.color);
+      const nextColor = ARMY_COLORS.find(c => !used.includes(c.id))?.id || 'red';
+      const botNames = ['Bot César', 'Bot Alexandre', 'Bot Joana', 'Bot Aníbal', 'Bot Rommel'];
+      localSetupPlayers.push({
+        name: isBot ? botNames[localSetupPlayers.length % botNames.length] : `Jogador ${localSetupPlayers.length + 1}`,
+        color: nextColor,
+        isBot
+      });
+      renderLocalSetupPlayers();
+    }
+
+    // ==================== PEERJS MULTIPLAYER (HOST AUTORITATIVO) ====================
+    function cleanupPeer() {
+      if (hostConn) { try { hostConn.close(); } catch (_) { } hostConn = null; }
+      Object.values(clientConns).forEach(c => { try { c.close(); } catch (_) { } });
+      clientConns = {};
+      if (peer) { try { peer.destroy(); } catch (_) { } peer = null; }
+    }
+
+    function createOnlineRoom() {
+      if (typeof Peer === 'undefined') return showToast('Biblioteca PeerJS não carregou. Verifique sua internet.', '❌');
+      cleanupPeer();
+      const name = document.getElementById('create-player-name').value.trim() || 'Comandante';
+      const victoryMode = document.getElementById('create-victory-mode').value;
+      const code = generateRoomCode();
+      const peerId = `war-tatico-${code}`;
+
+      setPeerStatus('Criando sala...', 'bg-amber-400 animate-pulse');
+      document.getElementById('btn-create-room').disabled = true;
+
+      peer = new Peer(peerId);
+      peer.on('open', (id) => {
+        mode = 'online';
+        isHost = true;
+        roomCode = code;
+        myPlayerId = id;
+        lobbyState = {
+          code,
+          victoryMode,
+          players: [{ id, name, color: createSelectedColor, isBot: false, connected: true }]
+        };
+        document.getElementById('btn-create-room').disabled = false;
+        setPeerStatus(`Host Online (${code})`, 'bg-emerald-400');
+        showLobbyPanel('online-waiting');
+        renderOnlineWaitingRoom();
+        showToast(`Sala ${code} criada! Compartilhe o código ou link.`, '✅');
+      });
+
+      peer.on('connection', (conn) => {
+        conn.on('data', (msg) => handleHostMessage(conn, msg));
+        conn.on('close', () => handleClientDisconnect(conn));
+        conn.on('error', () => handleClientDisconnect(conn));
+      });
+
+      peer.on('error', (err) => {
+        document.getElementById('btn-create-room').disabled = false;
+        setPeerStatus('Erro de conexão', 'bg-red-500');
+        showToast('Erro ao criar sala PeerJS: ' + err.type, '❌');
+      });
+    }
+
+    function joinOnlineRoom() {
+      if (typeof Peer === 'undefined') return showToast('Biblioteca PeerJS não carregou.', '❌');
+      const code = document.getElementById('join-room-code').value.trim().toUpperCase();
+      const name = document.getElementById('join-player-name').value.trim() || 'Estrategista';
+      if (code.length !== 6) return showToast('Digite um código de 6 caracteres.', '⚠️');
+
+      cleanupPeer();
+      setPeerStatus('Conectando...', 'bg-amber-400 animate-pulse');
+      document.getElementById('btn-join-room').disabled = true;
+
+      peer = new Peer();
+      peer.on('open', (id) => {
+        myPlayerId = id;
+        const conn = peer.connect(`war-tatico-${code}`, { reliable: true });
+        hostConn = conn;
+
+        conn.on('open', () => {
+          mode = 'online';
+          isHost = false;
+          roomCode = code;
+          document.getElementById('btn-join-room').disabled = false;
+          setPeerStatus(`Conectado (${code})`, 'bg-emerald-400');
+          conn.send({ type: 'join', playerId: id, name, color: joinSelectedColor });
+        });
+
+        conn.on('data', (msg) => handleClientMessage(msg));
+
+        conn.on('close', () => {
+          setPeerStatus('Desconectado', 'bg-red-500');
+          showToast('Conexão com o anfitrião foi encerrada.', '❌');
+        });
+
+        conn.on('error', () => {
+          document.getElementById('btn-join-room').disabled = false;
+          setPeerStatus('Falha ao conectar', 'bg-red-500');
+          showToast('Não foi possível conectar à sala. Verifique o código.', '❌');
+        });
+      });
+
+      peer.on('error', (err) => {
+        document.getElementById('btn-join-room').disabled = false;
+        setPeerStatus('Erro PeerJS', 'bg-red-500');
+        showToast('Sala não encontrada ou erro de rede (' + err.type + ').', '❌');
+      });
+    }
+
+    function handleClientDisconnect(conn) {
+      const pid = Object.keys(clientConns).find(k => clientConns[k] === conn);
+      if (!pid) return;
+      delete clientConns[pid];
+      if (!fullGameState && lobbyState) {
+        lobbyState.players = lobbyState.players.filter(p => p.id !== pid);
+        broadcastLobbyState();
+        renderOnlineWaitingRoom();
+      } else if (fullGameState) {
+        const p = fullGameState.players.find(x => x.id === pid);
+        if (p) {
+          p.connected = false;
+          addLog(`⚠️ ${p.name} desconectou da sala.`);
+          broadcastGameState();
+        }
+      }
+    }
+
+    function handleHostMessage(conn, msg) {
+      if (!isHost || !msg || !msg.type) return;
+
+      if (msg.type === 'join') {
+        if (fullGameState) {
+          conn.send({ type: 'error', message: 'Esta partida já está em andamento.' });
+          return;
+        }
+        if (lobbyState.players.length >= 6) {
+          conn.send({ type: 'error', message: 'A sala está lotada (máx. 6 jogadores).' });
+          return;
+        }
+        const usedColors = lobbyState.players.map(p => p.color);
+        const finalColor = usedColors.includes(msg.color)
+          ? (ARMY_COLORS.find(c => !usedColors.includes(c.id))?.id || 'blue')
+          : msg.color;
+
+        clientConns[msg.playerId] = conn;
+        lobbyState.players.push({
+          id: msg.playerId,
+          name: msg.name.slice(0, 16) || 'Jogador',
+          color: finalColor,
+          isBot: false,
+          connected: true
+        });
+        broadcastLobbyState();
+        renderOnlineWaitingRoom();
+        return;
+      }
+
+      if (msg.type === 'action' && fullGameState) {
+        executeGameAction(msg.playerId, msg.action);
+      }
+    }
+
+    function handleClientMessage(msg) {
+      if (!msg || !msg.type) return;
+      if (msg.type === 'error') {
+        showToast(msg.message, '❌');
+        leaveOnlineRoom();
+      } else if (msg.type === 'lobby_state') {
+        lobbyState = msg.lobbyState;
+        showLobbyPanel('online-waiting');
+        renderOnlineWaitingRoom();
+      } else if (msg.type === 'game_state') {
+        const prevTurn = gameState ? gameState.currentPlayerIndex : -1;
+        gameState = msg.state;
+        document.getElementById('screen-lobby').classList.add('hidden');
+        document.getElementById('screen-game').classList.remove('hidden');
+        document.getElementById('hud-room-badge').textContent = `SALA: ${roomCode}`;
+        document.getElementById('hud-room-badge').classList.remove('hidden');
+
+        if (gameState.currentPlayerIndex !== prevTurn && isMyTurn()) playSound('turn');
+        if (msg.combatResult) updateCombatResultUI(msg.combatResult);
+        if (msg.toast) showToast(msg.toast, 'ℹ️');
+        renderGame();
+      }
+    }
+
+    function broadcastLobbyState() {
+      Object.values(clientConns).forEach(conn => {
+        if (conn.open) conn.send({ type: 'lobby_state', lobbyState });
+      });
+    }
+
+    // Filtra objetivos secretos e cartas para cada jogador!
+    function buildPlayerViewState(state, viewerId) {
+      const revealAll = !!state.winner;
+      return {
+        ...state,
+        deckCount: state.deck.length,
+        deck: undefined,
+        players: state.players.map(p => ({
+          id: p.id,
+          name: p.name,
+          color: p.color,
+          isBot: p.isBot,
+          alive: p.alive,
+          connected: p.connected,
+          cardCount: p.cards.length,
+          cards: (p.id === viewerId || revealAll) ? p.cards : [],
+          objective: (p.id === viewerId || revealAll) ? p.objective : null
+        }))
+      };
+    }
+
+    function broadcastGameState(extra = {}) {
+      if (mode === 'local') {
+        gameState = fullGameState;
+        if (extra.combatResult) updateCombatResultUI(extra.combatResult);
+        renderGame();
+        checkBotTurn();
+        return;
+      }
+      // Host recebe sua própria visão filtrada
+      gameState = buildPlayerViewState(fullGameState, myPlayerId);
+      if (extra.combatResult) updateCombatResultUI(extra.combatResult);
+      renderGame();
+
+      // Cada cliente recebe apenas seus próprios segredos
+      Object.entries(clientConns).forEach(([pid, conn]) => {
+        if (conn.open) {
+          conn.send({
+            type: 'game_state',
+            state: buildPlayerViewState(fullGameState, pid),
+            combatResult: extra.combatResult || null
+          });
+        }
+      });
+      checkBotTurn();
+    }
+
+    function renderOnlineWaitingRoom() {
+      if (!lobbyState) return;
+      document.getElementById('waiting-room-code').textContent = lobbyState.code;
+      document.getElementById('waiting-victory-mode').textContent = lobbyState.victoryMode === 'objective' ? 'Objetivo Secreto' : 'Dominação Total';
+      document.getElementById('waiting-player-count').textContent = lobbyState.players.length;
+
+      const list = document.getElementById('waiting-players-list');
+      list.innerHTML = lobbyState.players.map((p, idx) => {
+        const col = getColorObj(p.color);
+        return `
+          <div class="flex items-center justify-between p-3 rounded-xl bg-[#08101e] border border-[#233550]">
+            <div class="flex items-center gap-2.5">
+              <span class="w-4 h-4 rounded-full border border-white/40" style="background:${col.hex}"></span>
+              <span class="font-semibold text-sm text-white">${p.name}</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded ${idx === 0 ? 'bg-amber-500/20 text-amber-300' : p.isBot ? 'bg-indigo-500/20 text-indigo-300' : 'bg-slate-700 text-slate-300'}">
+                ${idx === 0 ? 'HOST' : p.isBot ? 'BOT' : 'JOGADOR'}
+              </span>
+              ${isHost && p.isBot ? `<button onclick="removeOnlineBot('${p.id}')" class="text-slate-400 hover:text-red-400 font-bold text-sm">&times;</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('btn-add-online-bot').classList.toggle('hidden', !isHost || lobbyState.players.length >= 6);
+      document.getElementById('waiting-host-controls').classList.toggle('hidden', !isHost);
+      document.getElementById('waiting-guest-msg').classList.toggle('hidden', isHost);
+    }
+
+    function addBotToOnlineRoom() {
+      if (!isHost || !lobbyState || lobbyState.players.length >= 6) return;
+      const used = lobbyState.players.map(p => p.color);
+      const nextColor = ARMY_COLORS.find(c => !used.includes(c.id))?.id || 'purple';
+      const botNames = ['Bot Napoleão', 'Bot Sun Tzu', 'Bot César', 'Bot Alexandre', 'Bot Aníbal'];
+      lobbyState.players.push({
+        id: 'bot_' + Math.random().toString(36).slice(2, 8),
+        name: botNames[lobbyState.players.length % botNames.length],
+        color: nextColor,
+        isBot: true,
+        connected: true
+      });
+      broadcastLobbyState();
+      renderOnlineWaitingRoom();
+    }
+
+    function removeOnlineBot(botId) {
+      if (!isHost || !lobbyState) return;
+      lobbyState.players = lobbyState.players.filter(p => p.id !== botId);
+      broadcastLobbyState();
+      renderOnlineWaitingRoom();
+    }
+
+    function startOnlineGame() {
+      if (!isHost || !lobbyState) return;
+      if (lobbyState.players.length < 2) return showToast('Adicione pelo menos 2 jogadores (ou 1 Bot)!', '⚠️');
+      fullGameState = createInitialGameState(lobbyState.players, lobbyState.victoryMode);
+      document.getElementById('screen-lobby').classList.add('hidden');
+      document.getElementById('screen-game').classList.remove('hidden');
+      document.getElementById('hud-room-badge').textContent = `SALA: ${roomCode}`;
+      document.getElementById('hud-room-badge').classList.remove('hidden');
+      broadcastGameState();
+      playSound('turn');
+    }
+
+    function leaveOnlineRoom() {
+      cleanupPeer();
+      roomCode = null;
+      lobbyState = null;
+      setPeerStatus('PeerJS WebRTC Pronto', 'bg-emerald-400');
+      showLobbyPanel('menu');
+    }
+
+    function copyRoomCode() {
+      if (roomCode) copyTextToClipboard(roomCode, `Código ${roomCode} copiado!`);
+    }
+
+    function copyInviteLink() {
+      if (!roomCode) return;
+      const url = `${window.location.origin}${window.location.pathname}?room=${roomCode}`;
+      copyTextToClipboard(url, 'Link de convite copiado!');
+    }
+
+    // ==================== INICIALIZAÇÃO DO JOGO & OBJETIVOS ====================
+    function generateObjectives(players) {
+      const pool = [
+        { type: 'eu_sa_plus1', text: 'Conquistar na totalidade a Europa, a América do Sul e mais um continente à sua escolha.' },
+        { type: 'eu_oc_plus1', text: 'Conquistar na totalidade a Europa, a Oceania e mais um continente à sua escolha.' },
+        { type: 'continents', conts: ['as', 'sa'], text: 'Conquistar na totalidade a Ásia e a América do Sul.' },
+        { type: 'continents', conts: ['as', 'af'], text: 'Conquistar na totalidade a Ásia e a África.' },
+        { type: 'continents', conts: ['na', 'af'], text: 'Conquistar na totalidade a América do Norte e a África.' },
+        { type: 'continents', conts: ['na', 'oc'], text: 'Conquistar na totalidade a América do Norte e a Oceania.' },
+        { type: 'territories_24', text: 'Conquistar 24 territórios à sua escolha.' },
+        { type: 'territories_18_2', text: 'Conquistar 18 territórios e ocupar cada um com pelo menos 2 exércitos.' }
+      ];
+      players.forEach(p => {
+        const cName = getColorObj(p.color).name;
+        pool.push({
+          type: 'destroy',
+          targetId: p.id,
+          targetColor: p.color,
+          text: `Destruir totalmente os exércitos da cor ${cName} (se for você ou eliminado por outro, conquistar 24 territórios).`
+        });
+      });
+
+      const shuffled = shuffle(pool);
+      return players.map((p, i) => {
+        let obj = shuffled[i % shuffled.length];
+        if (obj.type === 'destroy' && obj.targetId === p.id) {
+          obj = { type: 'territories_24', text: 'Conquistar 24 territórios à sua escolha.' };
+        }
+        return obj;
+      });
+    }
+
+    function createCardDeck() {
+      const shapes = ['triangle', 'square', 'circle'];
+      const deck = TERRITORIES.map((t, i) => ({
+        territoryId: t.id,
+        territoryName: t.name,
+        shape: shapes[i % 3]
+      }));
+      deck.push({ territoryId: null, territoryName: 'Coringa', shape: 'wild' });
+      deck.push({ territoryId: null, territoryName: 'Coringa', shape: 'wild' });
+      return shuffle(deck);
+    }
+
+    function createInitialGameState(playersInput, victoryMode) {
+      const players = playersInput.map((p, idx) => ({
+        id: p.id || `local_${idx}`,
+        name: p.name,
+        color: p.color,
+        isBot: !!p.isBot,
+        alive: true,
+        connected: p.connected !== false,
+        cards: [],
+        objective: null
+      }));
+
+      const objectives = generateObjectives(players);
+      players.forEach((p, i) => {
+        p.objective = victoryMode === 'domination'
+          ? { type: 'domination', text: 'Dominação Total: Conquistar todos os 42 territórios do mapa.' }
+          : objectives[i];
+      });
+
+      const shuffledTerrs = shuffle(TERRITORIES.map(t => t.id));
+      const territories = {};
+      shuffledTerrs.forEach((tid, idx) => {
+        const owner = players[idx % players.length];
+        territories[tid] = { ownerId: owner.id, troops: 1, movedIn: 0 };
+      });
+
+      const firstPlayer = players[0];
+      const initialReinforce = calculateReinforcements(firstPlayer.id, territories);
+
+      return {
+        victoryMode,
+        players,
+        territories,
+        deck: createCardDeck(),
+        tradeCount: 0,
+        turn: 1,
+        currentPlayerIndex: 0,
+        phase: 'reinforce',
+        reinforcementsLeft: initialReinforce,
+        conqueredThisTurn: false,
+        pendingConquest: null, // { fromId, toId, minMove, maxMove }
+        winner: null,
+        log: [`🌍 Guerra iniciada com 42 territórios! Turno 1 — vez de ${firstPlayer.name}.`],
+        chat: []
+      };
+    }
+
+    function startLocalGame() {
+      const colors = localSetupPlayers.map(p => p.color);
+      if (new Set(colors).size !== colors.length) return showToast('Cada jogador deve escolher uma cor diferente!', '⚠️');
+      mode = 'local';
+      isHost = true;
+      roomCode = null;
+      myPlayerId = null;
+      const victoryMode = document.getElementById('local-victory-mode').value;
+      fullGameState = createInitialGameState(localSetupPlayers, victoryMode);
+      gameState = fullGameState;
+
+      document.getElementById('screen-lobby').classList.add('hidden');
+      document.getElementById('screen-game').classList.remove('hidden');
+      document.getElementById('hud-room-badge').classList.add('hidden');
+      renderGame();
+      playSound('turn');
+      checkBotTurn();
+    }
+
+    // ==================== MOTOR DE REGRAS (EXECUTADO NO HOST) ====================
+    function calculateReinforcements(playerId, territories) {
+      const owned = Object.keys(territories).filter(tid => territories[tid].ownerId === playerId);
+      let base = Math.max(3, Math.floor(owned.length / 2));
+      Object.keys(CONTINENTS).forEach(contId => {
+        const contTerrs = TERRITORIES.filter(t => t.cont === contId);
+        if (contTerrs.every(t => territories[t.id].ownerId === playerId)) {
+          base += CONTINENTS[contId].bonus;
+        }
+      });
+      return base;
+    }
+
+    function getNextTradeBonus(tradeCount) {
+      const table = [4, 6, 8, 10, 12, 15];
+      if (tradeCount < table.length) return table[tradeCount];
+      return 15 + (tradeCount - 5) * 5;
+    }
+
+    function isValidCardSet(cards, indices) {
+      if (indices.length !== 3) return false;
+      if (new Set(indices).size !== 3) return false;
+      const shapes = indices.map(i => cards[i]?.shape);
+      if (shapes.some(s => !s)) return false;
+      const nonWild = shapes.filter(s => s !== 'wild');
+      if (nonWild.length <= 1) return true;
+      const unique = new Set(nonWild);
+      return unique.size === 1 || unique.size === nonWild.length;
+    }
+
+    function addLog(msg) {
+      fullGameState.log.unshift(msg);
+      if (fullGameState.log.length > 50) fullGameState.log.pop();
+    }
+
+    function getOwnedContinents(playerId, territories) {
+      return Object.keys(CONTINENTS).filter(cid =>
+        TERRITORIES.filter(t => t.cont === cid).every(t => territories[t.id].ownerId === playerId)
+      );
+    }
+
+    function checkVictory() {
+      if (fullGameState.winner) return true;
+      for (const p of fullGameState.players) {
+        if (!p.alive) continue;
+        const owned = Object.keys(fullGameState.territories).filter(tid => fullGameState.territories[tid].ownerId === p.id);
+        if (owned.length === TERRITORIES.length) {
+          fullGameState.winner = { playerId: p.id, playerName: p.name, reason: 'Dominação Total: Conquistou todos os 42 territórios!' };
+          return true;
+        }
+        const obj = p.objective;
+        if (!obj) continue;
+        const ownedConts = getOwnedContinents(p.id, fullGameState.territories);
+
+        if (obj.type === 'territories_24' && owned.length >= 24) {
+          fullGameState.winner = { playerId: p.id, playerName: p.name, reason: obj.text };
+          return true;
+        }
+        if (obj.type === 'territories_18_2' && owned.filter(tid => fullGameState.territories[tid].troops >= 2).length >= 18) {
+          fullGameState.winner = { playerId: p.id, playerName: p.name, reason: obj.text };
+          return true;
+        }
+        if (obj.type === 'continents' && obj.conts.every(c => ownedConts.includes(c))) {
+          fullGameState.winner = { playerId: p.id, playerName: p.name, reason: obj.text };
+          return true;
+        }
+        if (obj.type === 'eu_sa_plus1' && ownedConts.includes('eu') && ownedConts.includes('sa') && ownedConts.length >= 3) {
+          fullGameState.winner = { playerId: p.id, playerName: p.name, reason: obj.text };
+          return true;
+        }
+        if (obj.type === 'eu_oc_plus1' && ownedConts.includes('eu') && ownedConts.includes('oc') && ownedConts.length >= 3) {
+          fullGameState.winner = { playerId: p.id, playerName: p.name, reason: obj.text };
+          return true;
+        }
+        if (obj.type === 'destroy') {
+          const target = fullGameState.players.find(x => x.id === obj.targetId);
+          if (target && !target.alive && target.eliminatedBy === p.id) {
+            fullGameState.winner = { playerId: p.id, playerName: p.name, reason: obj.text };
+            return true;
+          } else if ((!target || !target.alive) && owned.length >= 24) {
+            fullGameState.winner = { playerId: p.id, playerName: p.name, reason: 'Objetivo alternativo cumprido: Conquistou 24 territórios!' };
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function sendAction(action) {
+      if (mode === 'local' || isHost) {
+        const cur = fullGameState.players[fullGameState.currentPlayerIndex];
+        const actorId = mode === 'local' ? cur.id : myPlayerId;
+        executeGameAction(actorId, action);
+      } else if (hostConn && hostConn.open) {
+        hostConn.send({ type: 'action', playerId: myPlayerId, action });
+      }
+    }
+
+    function executeGameAction(actorId, action) {
+      if (!fullGameState || fullGameState.winner) return;
+
+      // Chat funciona a qualquer momento
+      if (action.type === 'chat') {
+        const sender = fullGameState.players.find(p => p.id === actorId);
+        if (!sender || !action.text) return;
+        fullGameState.chat.push({ name: sender.name, color: sender.color, text: action.text.slice(0, 120) });
+        if (fullGameState.chat.length > 60) fullGameState.chat.shift();
+        broadcastGameState();
+        return;
+      }
+
+      const cur = fullGameState.players[fullGameState.currentPlayerIndex];
+      if (cur.id !== actorId) return;
+
+      if (action.type === 'place_troop') {
+        if (fullGameState.phase !== 'reinforce' || cur.cards.length >= 5) return;
+        const st = fullGameState.territories[action.territoryId];
+        if (!st || st.ownerId !== cur.id || fullGameState.reinforcementsLeft <= 0) return;
+        const amt = Math.min(action.amount || 1, fullGameState.reinforcementsLeft);
+        st.troops += amt;
+        fullGameState.reinforcementsLeft -= amt;
+        addLog(`🛡️ ${cur.name} reforçou ${TERRITORY_MAP[action.territoryId].name} (+${amt}).`);
+        checkVictory();
+        broadcastGameState();
+        return;
+      }
+
+      if (action.type === 'trade_cards') {
+        if (fullGameState.phase !== 'reinforce') return;
+        if (!isValidCardSet(cur.cards, action.indices)) return;
+        const bonus = getNextTradeBonus(fullGameState.tradeCount);
+        fullGameState.tradeCount++;
+        fullGameState.reinforcementsLeft += bonus;
+        let terrBonus = '';
+        action.indices.forEach(idx => {
+          const card = cur.cards[idx];
+          if (card.territoryId && fullGameState.territories[card.territoryId].ownerId === cur.id) {
+            fullGameState.territories[card.territoryId].troops += 2;
+            terrBonus += ` (+2 em ${card.territoryName})`;
+          }
+        });
+        [...action.indices].sort((a, b) => b - a).forEach(idx => {
+          fullGameState.deck.push(cur.cards.splice(idx, 1)[0]);
+        });
+        addLog(`🃏 ${cur.name} trocou 3 cartas por +${bonus} tropas!${terrBonus}`);
+        broadcastGameState();
+        return;
+      }
+
+      if (action.type === 'attack' || action.type === 'blitz_attack') {
+        if (fullGameState.phase !== 'attack' || fullGameState.pendingConquest) return;
+        const fromT = TERRITORY_MAP[action.fromId];
+        const atk = fullGameState.territories[action.fromId];
+        const def = fullGameState.territories[action.toId];
+        if (!fromT || !atk || !def || atk.ownerId !== cur.id || def.ownerId === cur.id) return;
+        if (!fromT.adj.includes(action.toId) || atk.troops < 2) return;
+
+        let lastAtkRolls = [], lastDefRolls = [], totalAtkLoss = 0, totalDefLoss = 0;
+        const isBlitz = action.type === 'blitz_attack';
+
+        do {
+          const numAtk = isBlitz ? Math.min(3, atk.troops - 1) : Math.min(action.dice || 1, 3, atk.troops - 1);
+          const numDef = Math.min(3, def.troops);
+          lastAtkRolls = Array.from({ length: numAtk }, () => Math.floor(Math.random() * 6) + 1).sort((a, b) => b - a);
+          lastDefRolls = Array.from({ length: numDef }, () => Math.floor(Math.random() * 6) + 1).sort((a, b) => b - a);
+          for (let i = 0; i < Math.min(lastAtkRolls.length, lastDefRolls.length); i++) {
+            if (lastAtkRolls[i] > lastDefRolls[i]) { def.troops--; totalDefLoss++; }
+            else { atk.troops--; totalAtkLoss++; }
+          }
+        } while (isBlitz && atk.troops > 1 && def.troops > 0);
+
+        addLog(`⚔️ ${cur.name}: ${fromT.name} → ${TERRITORY_MAP[action.toId].name} (Atq -${totalAtkLoss}, Def -${totalDefLoss})`);
+
+        let conquered = false;
+        if (def.troops <= 0) {
+          conquered = true;
+          const oldOwnerId = def.ownerId;
+          def.ownerId = cur.id;
+          def.troops = 0;
+          fullGameState.conqueredThisTurn = true;
+
+          const oldRem = Object.values(fullGameState.territories).filter(t => t.ownerId === oldOwnerId).length;
+          if (oldRem === 0) {
+            const oldP = fullGameState.players.find(p => p.id === oldOwnerId);
+            if (oldP) {
+              oldP.alive = false;
+              oldP.eliminatedBy = cur.id;
+              cur.cards.push(...oldP.cards);
+              oldP.cards = [];
+              addLog(`💀 ${cur.name} eliminou ${oldP.name} da guerra!`);
+            }
+          }
+
+          fullGameState.pendingConquest = {
+            fromId: action.fromId,
+            toId: action.toId,
+            minMove: 1,
+            maxMove: Math.max(1, atk.troops - 1)
+          };
+        }
+
+        broadcastGameState({
+          combatResult: {
+            fromId: action.fromId,
+            toId: action.toId,
+            atkRolls: lastAtkRolls,
+            defRolls: lastDefRolls,
+            atkLoss: totalAtkLoss,
+            defLoss: totalDefLoss,
+            conquered
+          }
+        });
+        return;
+      }
+
+      if (action.type === 'conquest_move') {
+        const pc = fullGameState.pendingConquest;
+        if (!pc) return;
+        const atk = fullGameState.territories[pc.fromId];
+        const def = fullGameState.territories[pc.toId];
+        const amt = Math.max(pc.minMove, Math.min(pc.maxMove, action.amount || 1));
+        atk.troops -= amt;
+        def.troops = amt;
+        fullGameState.pendingConquest = null;
+        addLog(`🚩 ${cur.name} conquistou ${TERRITORY_MAP[pc.toId].name} com ${amt} tropa(s)!`);
+        checkVictory();
+        broadcastGameState();
+        return;
+      }
+
+      if (action.type === 'fortify') {
+        if (fullGameState.phase !== 'fortify') return;
+        const fromT = TERRITORY_MAP[action.fromId];
+        const fromSt = fullGameState.territories[action.fromId];
+        const toSt = fullGameState.territories[action.toId];
+        if (!fromT || !fromSt || !toSt || fromSt.ownerId !== cur.id || toSt.ownerId !== cur.id) return;
+        if (!fromT.adj.includes(action.toId)) return;
+        const movable = fromSt.troops - 1 - (fromSt.movedIn || 0);
+        const amt = Math.min(movable, action.amount || 1);
+        if (amt < 1) return;
+        fromSt.troops -= amt;
+        toSt.troops += amt;
+        toSt.movedIn = (toSt.movedIn || 0) + amt;
+        addLog(`🔄 ${cur.name} remanejou ${amt} tropa(s) de ${fromT.name} → ${TERRITORY_MAP[action.toId].name}.`);
+        checkVictory();
+        broadcastGameState();
+        return;
+      }
+
+      if (action.type === 'end_phase') {
+        if (fullGameState.pendingConquest) return;
+        if (fullGameState.phase === 'reinforce') {
+          if (fullGameState.reinforcementsLeft > 0 || cur.cards.length >= 5) return;
+          fullGameState.phase = 'attack';
+        } else if (fullGameState.phase === 'attack') {
+          if (fullGameState.conqueredThisTurn && fullGameState.deck.length > 0) {
+            cur.cards.push(fullGameState.deck.pop());
+            addLog(`🃏 ${cur.name} recebeu 1 carta de território!`);
+          }
+          fullGameState.phase = 'fortify';
+        } else if (fullGameState.phase === 'fortify') {
+          Object.values(fullGameState.territories).forEach(t => { t.movedIn = 0; });
+          let nextIdx = fullGameState.currentPlayerIndex;
+          let loops = 0;
+          do {
+            nextIdx = (nextIdx + 1) % fullGameState.players.length;
+            if (nextIdx === 0) fullGameState.turn++;
+            loops++;
+          } while (!fullGameState.players[nextIdx].alive && loops <= fullGameState.players.length);
+
+          fullGameState.currentPlayerIndex = nextIdx;
+          fullGameState.phase = 'reinforce';
+          fullGameState.conqueredThisTurn = false;
+          const nextP = fullGameState.players[nextIdx];
+          fullGameState.reinforcementsLeft = calculateReinforcements(nextP.id, fullGameState.territories);
+          addLog(`🚩 Turno ${fullGameState.turn} — Vez de ${nextP.name} (+${fullGameState.reinforcementsLeft} reforços).`);
+        }
+        checkVictory();
+        broadcastGameState();
+      }
+    }
+
+    // ==================== RENDERIZAÇÃO DO MAPA & HUD ====================
+    function initMapSVG() {
+      const routesG = document.getElementById('svg-sea-routes');
+      const terrsG = document.getElementById('svg-territories');
+      const labelsG = document.getElementById('svg-labels');
+      routesG.innerHTML = ''; terrsG.innerHTML = ''; labelsG.innerHTML = '';
+
+      SEA_ROUTES.forEach(([aId, bId, special]) => {
+        const a = TERRITORY_MAP[aId];
+        const b = TERRITORY_MAP[bId];
+        if (special === 'wrap') {
+          routesG.innerHTML += `<line x1="${a.cx}" y1="${a.cy}" x2="5" y2="${a.cy}" class="sea-route" />`;
+          routesG.innerHTML += `<line x1="${b.cx}" y1="${b.cy}" x2="1195" y2="${b.cy}" class="sea-route" />`;
+        } else {
+          routesG.innerHTML += `<line x1="${a.cx}" y1="${a.cy}" x2="${b.cx}" y2="${b.cy}" class="sea-route" />`;
+        }
+      });
+
+      TERRITORIES.forEach(t => {
+        const contColor = CONTINENTS[t.cont].color;
+        const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+        poly.setAttribute('id', `poly-${t.id}`);
+        poly.setAttribute('points', t.pts);
+        poly.setAttribute('class', 'territory-path');
+        poly.setAttribute('stroke', contColor);
+        poly.setAttribute('stroke-width', '1.8');
+        poly.setAttribute('stroke-linejoin', 'round');
+        poly.addEventListener('click', (e) => handleTerritoryClick(t.id, e));
+        poly.addEventListener('mousemove', (e) => showTooltip(e, t.id));
+        poly.addEventListener('mouseleave', hideTooltip);
+        terrsG.appendChild(poly);
+
+        const nameEl = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        nameEl.setAttribute('x', t.cx);
+        nameEl.setAttribute('y', t.cy - 12);
+        nameEl.setAttribute('text-anchor', 'middle');
+        nameEl.setAttribute('fill', '#f1f5f9');
+        nameEl.setAttribute('font-size', '9');
+        nameEl.setAttribute('font-weight', '700');
+        nameEl.setAttribute('class', 'territory-label');
+        nameEl.textContent = t.name;
+        labelsG.appendChild(nameEl);
+
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('id', `badge-bg-${t.id}`);
+        circle.setAttribute('cx', t.cx);
+        circle.setAttribute('cy', t.cy + 5);
+        circle.setAttribute('r', '10.5');
+        circle.setAttribute('fill', '#0a1220');
+        circle.setAttribute('stroke', '#ffffff');
+        circle.setAttribute('stroke-width', '1.5');
+        circle.setAttribute('class', 'troop-badge');
+        labelsG.appendChild(circle);
+
+        const countEl = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        countEl.setAttribute('id', `badge-txt-${t.id}`);
+        countEl.setAttribute('x', t.cx);
+        countEl.setAttribute('y', t.cy + 8.5);
+        countEl.setAttribute('text-anchor', 'middle');
+        countEl.setAttribute('fill', '#ffffff');
+        countEl.setAttribute('font-size', '10.5');
+        countEl.setAttribute('font-weight', '800');
+        countEl.setAttribute('class', 'troop-badge');
+        countEl.textContent = '1';
+        labelsG.appendChild(countEl);
+      });
+    }
+
+    function zoomMap(factor) {
+      mapScale = Math.max(0.85, Math.min(2.0, mapScale * factor));
+      document.getElementById('war-map-svg').style.transform = `scale(${mapScale})`;
+    }
+    function resetZoom() {
+      mapScale = 1;
+      document.getElementById('war-map-svg').style.transform = 'scale(1)';
+    }
+
+    function showTooltip(e, tid) {
+      if (!gameState) return;
+      const t = TERRITORY_MAP[tid];
+      const st = gameState.territories[tid];
+      const owner = gameState.players.find(p => p.id === st.ownerId);
+      const col = getColorObj(owner.color);
+      const tt = document.getElementById('map-tooltip');
+      document.getElementById('tt-name').textContent = t.name;
+      document.getElementById('tt-continent').textContent = `${CONTINENTS[t.cont].name} (+${CONTINENTS[t.cont].bonus})`;
+      document.getElementById('tt-owner').innerHTML = `<span style="color:${col.light}">● ${owner.name}</span> • <b>${st.troops}</b> tropa(s)`;
+      document.getElementById('tt-adj').textContent = 'Fronteiras: ' + t.adj.map(a => TERRITORY_MAP[a].name).join(', ');
+      tt.style.left = Math.min(window.innerWidth - 250, e.clientX + 14) + 'px';
+      tt.style.top = Math.min(window.innerHeight - 110, e.clientY + 14) + 'px';
+      tt.classList.remove('hidden');
+    }
+    function hideTooltip() { document.getElementById('map-tooltip').classList.add('hidden'); }
+
+    function getCurrentPlayer() { return gameState.players[gameState.currentPlayerIndex]; }
+    function getViewerPlayer() {
+      return mode === 'online'
+        ? (gameState.players.find(p => p.id === myPlayerId) || getCurrentPlayer())
+        : getCurrentPlayer();
+    }
+    function isMyTurn() {
+      if (!gameState || gameState.winner) return false;
+      const cur = getCurrentPlayer();
+      if (cur.isBot) return false;
+      return mode === 'local' ? true : cur.id === myPlayerId;
+    }
+
+    function getValidTargets(fromId) {
+      if (!fromId || !gameState) return [];
+      const cur = getCurrentPlayer();
+      const fromT = TERRITORY_MAP[fromId];
+      if (gameState.phase === 'attack') return fromT.adj.filter(a => gameState.territories[a].ownerId !== cur.id);
+      if (gameState.phase === 'fortify') return fromT.adj.filter(a => gameState.territories[a].ownerId === cur.id);
+      return [];
+    }
+
+    function renderGame() {
+      if (!gameState) return;
+      const cur = getCurrentPlayer();
+      const curCol = getColorObj(cur.color);
+      const canAct = isMyTurn();
+      const viewer = getViewerPlayer();
+
+      document.getElementById('hud-turn').textContent = gameState.turn;
+      document.getElementById('hud-player-dot').style.backgroundColor = curCol.hex;
+      document.getElementById('hud-player-name').textContent = cur.name + (cur.isBot ? ' (IA)' : '');
+      document.getElementById('hud-cards-count').textContent = viewer.cards ? viewer.cards.length : (viewer.cardCount || 0);
+
+      ['reinforce', 'attack', 'fortify'].forEach(ph => {
+        document.getElementById(`phase-pill-${ph}`).className = 'px-2.5 py-1 rounded-md transition-colors ' +
+          (gameState.phase === ph ? 'bg-amber-500 text-slate-950 font-bold shadow' : 'text-slate-500');
+      });
+
+      const phaseNames = { reinforce: 'FASE DE REFORÇO', attack: 'FASE DE ATAQUE', fortify: 'FASE DE REMANEJAMENTO' };
+      document.getElementById('sidebar-phase-title').textContent = phaseNames[gameState.phase];
+      document.getElementById('sidebar-reinforce-badge').classList.toggle('hidden', gameState.phase !== 'reinforce');
+      document.getElementById('sidebar-reinforce-count').textContent = gameState.reinforcementsLeft;
+      document.getElementById('reinforce-quick-controls').classList.toggle('hidden', !(gameState.phase === 'reinforce' && canAct));
+
+      const btnNext = document.getElementById('btn-next-phase');
+      if (gameState.phase === 'reinforce') {
+        btnNext.textContent = gameState.reinforcementsLeft > 0 ? `Aloque ${gameState.reinforcementsLeft} tropa(s)` : 'Avançar para Ataque →';
+        btnNext.disabled = !canAct || gameState.reinforcementsLeft > 0;
+      } else if (gameState.phase === 'attack') {
+        btnNext.textContent = 'Ir para Remanejamento →';
+        btnNext.disabled = !canAct || !!gameState.pendingConquest;
+      } else {
+        btnNext.textContent = 'Encerrar Turno ✓';
+        btnNext.disabled = !canAct;
+      }
+
+      const banner = document.getElementById('map-instruction-banner');
+      if (!canAct) {
+        banner.textContent = cur.isBot ? `🤖 ${cur.name} está planejando sua jogada...` : `⏳ Aguardando jogada de ${cur.name}...`;
+      } else if (gameState.phase === 'reinforce') {
+        banner.textContent = gameState.reinforcementsLeft > 0
+          ? `Clique nos seus territórios para posicionar +${gameState.reinforcementsLeft} tropa(s).`
+          : 'Reforços concluídos! Avance para a fase de Ataque.';
+      } else if (gameState.phase === 'attack') {
+        banner.textContent = selectedTerritoryId
+          ? `Atacando de ${TERRITORY_MAP[selectedTerritoryId].name}: clique em um território inimigo destacado.`
+          : 'Selecione um território seu (com 2+ tropas) para atacar.';
+      } else {
+        banner.textContent = selectedTerritoryId
+          ? `Remanejando de ${TERRITORY_MAP[selectedTerritoryId].name}: clique em um aliado adjacente.`
+          : 'Selecione um território seu para remanejar tropas, ou encerre o turno.';
+      }
+
+      // Atualizar SVG
+      const validTargets = getValidTargets(selectedTerritoryId);
+      TERRITORIES.forEach(t => {
+        const st = gameState.territories[t.id];
+        const owner = gameState.players.find(p => p.id === st.ownerId);
+        const col = getColorObj(owner.color);
+        const poly = document.getElementById(`poly-${t.id}`);
+        const badgeTxt = document.getElementById(`badge-txt-${t.id}`);
+        const badgeBg = document.getElementById(`badge-bg-${t.id}`);
+
+        poly.setAttribute('fill', col.hex);
+        poly.setAttribute('fill-opacity', owner.id === cur.id ? '0.9' : '0.68');
+        poly.classList.remove('territory-selected', 'territory-target-attack', 'territory-target-fortify');
+
+        if (selectedTerritoryId === t.id) poly.classList.add('territory-selected');
+        else if (validTargets.includes(t.id)) poly.classList.add(gameState.phase === 'attack' ? 'territory-target-attack' : 'territory-target-fortify');
+
+        badgeTxt.textContent = st.troops;
+        badgeBg.setAttribute('fill', col.hex);
+        badgeBg.setAttribute('stroke', '#ffffff');
+      });
+
+      // Lista de Jogadores
+      document.getElementById('sidebar-players').innerHTML = gameState.players.map((p, idx) => {
+        const col = getColorObj(p.color);
+        const owned = Object.values(gameState.territories).filter(t => t.ownerId === p.id);
+        const totalTroops = owned.reduce((s, t) => s + t.troops, 0);
+        const cardCnt = p.cards && p.cards.length ? p.cards.length : (p.cardCount || 0);
+        const isCur = idx === gameState.currentPlayerIndex;
+        return `
+          <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs ${isCur ? 'bg-[#172742] border-amber-500/60' : 'bg-[#08101e] border-[#1f314d]'} ${!p.alive ? 'opacity-40 line-through' : ''}">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-3 h-3 rounded-full shrink-0 border border-white/40" style="background:${col.hex}"></span>
+              <span class="font-semibold text-white truncate">${p.name}</span>
+            </div>
+            <div class="flex items-center gap-2 text-[11px] text-slate-300 shrink-0">
+              <span title="Territórios">🗺️${owned.length}</span>
+              <span title="Tropas">⚔️${totalTroops}</span>
+              <span title="Cartas">🃏${cardCnt}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Log
+      document.getElementById('sidebar-tab-log').innerHTML = gameState.log.map(line =>
+        `<div class="px-2.5 py-1.5 rounded-lg bg-[#08101e] border border-[#1a2942] text-slate-300 leading-snug">${line}</div>`
+      ).join('');
+
+      // Chat
+      const chatBox = document.getElementById('chat-messages');
+      chatBox.innerHTML = (gameState.chat || []).map(m => {
+        const col = getColorObj(m.color);
+        return `<div class="px-2.5 py-1.5 rounded-lg bg-[#08101e] border border-[#1a2942]"><b style="color:${col.light}">${m.name}:</b> <span class="text-slate-200">${m.text}</span></div>`;
+      }).join('');
+      chatBox.scrollTop = chatBox.scrollHeight;
+
+      // Atualizar modal de combate se aberto
+      if (combatState) updateCombatModalUI();
+
+      // Vitória
+      if (gameState.winner) {
+        document.getElementById('victory-winner-name').textContent = `${gameState.winner.playerName} venceu a Guerra!`;
+        document.getElementById('victory-reason').textContent = gameState.winner.reason;
+        document.getElementById('victory-all-objectives').innerHTML = gameState.players.map(p => {
+          const col = getColorObj(p.color);
+          const ownedCnt = Object.values(gameState.territories).filter(t => t.ownerId === p.id).length;
+          return `<div class="p-2 rounded-lg bg-[#08101e] border border-slate-800 flex flex-col gap-0.5">
+            <div class="flex justify-between"><b style="color:${col.light}">● ${p.name}</b><span class="text-slate-400">${ownedCnt} territórios</span></div>
+            <span class="text-slate-300">${p.objective ? p.objective.text : 'Dominação Total'}</span>
+          </div>`;
+        }).join('');
+        openModal('modal-victory');
+      }
+    }
+
+    // ==================== INTERAÇÕES DO JOGADOR ====================
+    function switchSidebarTab(tab) {
+      activeSidebarTab = tab;
+      document.getElementById('sidebar-tab-log').classList.toggle('hidden', tab !== 'log');
+      document.getElementById('sidebar-tab-chat').classList.toggle('hidden', tab !== 'chat');
+      document.getElementById('tab-btn-log').className = `flex-1 py-1 rounded-lg text-xs font-bold ${tab === 'log' ? 'bg-slate-800 text-white' : 'bg-[#08101e] text-slate-400'}`;
+      document.getElementById('tab-btn-chat').className = `flex-1 py-1 rounded-lg text-xs font-bold ${tab === 'chat' ? 'bg-slate-800 text-white' : 'bg-[#08101e] text-slate-400'}`;
+    }
+
+    function sendChatMessage(e) {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      sendAction({ type: 'chat', text });
+    }
+
+    function setDeployAmount(amt) {
+      deployAmount = amt;
+      ['1', '5', 'all'].forEach(k => {
+        const el = document.getElementById(`btn-deploy-${k}`);
+        const active = (k === 'all' && amt === 99) || Number(k) === amt;
+        el.className = 'px-2.5 py-1 rounded font-bold ' + (active ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300');
+      });
+    }
+
+    function handleTerritoryClick(tid, event) {
+      if (!isMyTurn()) return;
+      const cur = getCurrentPlayer();
+      const st = gameState.territories[tid];
+
+      if (gameState.phase === 'reinforce') {
+        const myCards = cur.cards ? cur.cards.length : 0;
+        if (myCards >= 5) {
+          showToast('Você tem 5+ cartas! Troque 3 cartas antes de continuar.', '🃏');
+          openCardsModal();
+          return;
+        }
+        if (st.ownerId !== cur.id) return showToast('Clique em um território SEU para reforçar.', '⚠️');
+        if (gameState.reinforcementsLeft <= 0) return showToast('Sem reforços restantes. Avance para Ataque!', 'ℹ️');
+        const amt = event && event.shiftKey ? 5 : deployAmount;
+        playSound('click');
+        sendAction({ type: 'place_troop', territoryId: tid, amount: amt });
+        return;
+      }
+
+      if (gameState.phase === 'attack') {
+        if (st.ownerId === cur.id) {
+          if (st.troops < 2) return showToast('Precisa de pelo menos 2 tropas para atacar!', '⚠️');
+          selectedTerritoryId = (selectedTerritoryId === tid) ? null : tid;
+          playSound('click');
+          renderGame();
+        } else if (selectedTerritoryId && TERRITORY_MAP[selectedTerritoryId].adj.includes(tid)) {
+          openCombatModal(selectedTerritoryId, tid);
+        } else {
+          showToast('Selecione primeiro um território seu adjacente (com 2+ tropas).', '⚠️');
+        }
+        return;
+      }
+
+      if (gameState.phase === 'fortify') {
+        if (st.ownerId !== cur.id) return showToast('Só é possível remanejar entre seus territórios.', '⚠️');
+        if (!selectedTerritoryId) {
+          const movable = st.troops - 1 - (st.movedIn || 0);
+          if (movable < 1) return showToast('Sem tropas disponíveis para mover deste território.', '⚠️');
+          selectedTerritoryId = tid;
+          playSound('click');
+          renderGame();
+        } else if (selectedTerritoryId === tid) {
+          selectedTerritoryId = null;
+          renderGame();
+        } else if (TERRITORY_MAP[selectedTerritoryId].adj.includes(tid)) {
+          openFortifyModal(selectedTerritoryId, tid);
+        } else {
+          selectedTerritoryId = tid;
+          renderGame();
+        }
+      }
+    }
+
+    function requestNextPhase() {
+      if (!isMyTurn()) return;
+      selectedTerritoryId = null;
+      playSound('click');
+      sendAction({ type: 'end_phase' });
+    }
+
+    // ==================== COMBATE UI ====================
+    function openCombatModal(fromId, toId) {
+      combatState = { fromId, toId };
+      document.getElementById('combat-atk-dice').innerHTML = '';
+      document.getElementById('combat-def-dice').innerHTML = '';
+      document.getElementById('combat-result-text').textContent = 'Escolha quantos dados lançar (empate favorece a defesa).';
+      updateCombatModalUI();
+      openModal('modal-combat');
+    }
+
+    function updateCombatModalUI() {
+      if (!combatState || !gameState) return;
+      const atk = gameState.territories[combatState.fromId];
+      const def = gameState.territories[combatState.toId];
+      document.getElementById('combat-atk-name').textContent = TERRITORY_MAP[combatState.fromId].name;
+      document.getElementById('combat-def-name').textContent = TERRITORY_MAP[combatState.toId].name;
+      document.getElementById('combat-atk-troops').textContent = atk.troops;
+      document.getElementById('combat-def-troops').textContent = def.troops;
+
+      const pc = gameState.pendingConquest;
+      if (pc && pc.fromId === combatState.fromId && pc.toId === combatState.toId) {
+        document.getElementById('combat-controls').classList.add('hidden');
+        document.getElementById('combat-conquer-controls').classList.remove('hidden');
+        const slider = document.getElementById('conquer-slider');
+        slider.min = pc.minMove;
+        slider.max = pc.maxMove;
+        if (Number(slider.value) > pc.maxMove || Number(slider.value) < pc.minMove) slider.value = pc.minMove;
+        document.getElementById('conquer-val').textContent = slider.value;
+      } else {
+        document.getElementById('combat-controls').classList.remove('hidden');
+        document.getElementById('combat-conquer-controls').classList.add('hidden');
+        const maxDice = Math.min(3, atk.troops - 1);
+        [1, 2, 3].forEach(n => {
+          const btn = document.getElementById(`btn-roll-${n}`);
+          btn.disabled = n > maxDice;
+          btn.classList.toggle('opacity-30', btn.disabled);
+        });
+        document.getElementById('btn-blitz').disabled = maxDice < 1;
+      }
+    }
+
+    function updateCombatResultUI(res) {
+      if (!combatState || combatState.fromId !== res.fromId || combatState.toId !== res.toId) return;
+      const renderDice = (vals, cls) => vals.map(v =>
+        `<div class="dice-anim w-9 h-9 rounded-lg ${cls} border border-white/30 flex items-center justify-center font-extrabold text-lg shadow-md">${v}</div>`
+      ).join('');
+      document.getElementById('combat-atk-dice').innerHTML = renderDice(res.atkRolls, 'bg-red-600 text-white');
+      document.getElementById('combat-def-dice').innerHTML = renderDice(res.defRolls, 'bg-amber-400 text-slate-950');
+      document.getElementById('combat-result-text').textContent = `Ataque perdeu ${res.atkLoss} • Defesa perdeu ${res.defLoss}`;
+      playSound(res.conquered ? 'conquest' : 'dice');
+    }
+
+    function requestAttack(dice) {
+      if (!combatState) return;
+      sendAction({ type: 'attack', fromId: combatState.fromId, toId: combatState.toId, dice });
+    }
+
+    function requestBlitzAttack() {
+      if (!combatState) return;
+      sendAction({ type: 'blitz_attack', fromId: combatState.fromId, toId: combatState.toId });
+    }
+
+    function requestConquestMove() {
+      const amt = parseInt(document.getElementById('conquer-slider').value, 10);
+      sendAction({ type: 'conquest_move', amount: amt });
+      combatState = null;
+      selectedTerritoryId = null;
+      closeModal('modal-combat');
+    }
+
+    function closeCombatModal() {
+      if (gameState && gameState.pendingConquest) return showToast('Confirme quantas tropas mover para o território conquistado!', '⚠️');
+      combatState = null;
+      closeModal('modal-combat');
+    }
+
+    // ==================== REMANEJAMENTO, CARTAS & OBJETIVO UI ====================
+    function openFortifyModal(fromId, toId) {
+      fortifyState = { fromId, toId };
+      const fromSt = gameState.territories[fromId];
+      const maxMove = fromSt.troops - 1 - (fromSt.movedIn || 0);
+      document.getElementById('fortify-from-name').textContent = TERRITORY_MAP[fromId].name;
+      document.getElementById('fortify-to-name').textContent = TERRITORY_MAP[toId].name;
+      const slider = document.getElementById('fortify-slider');
+      slider.min = 1; slider.max = maxMove; slider.value = 1;
+      document.getElementById('fortify-val').textContent = '1';
+      openModal('modal-fortify');
+    }
+
+    function requestFortifyMove() {
+      if (!fortifyState) return;
+      const amt = parseInt(document.getElementById('fortify-slider').value, 10);
+      playSound('click');
+      sendAction({ type: 'fortify', fromId: fortifyState.fromId, toId: fortifyState.toId, amount: amt });
+      fortifyState = null;
+      selectedTerritoryId = null;
+      closeModal('modal-fortify');
+    }
+
+    function openCardsModal() {
+      selectedCardIndices = [];
+      renderCardsModal();
+      openModal('modal-cards');
+    }
+
+    function renderCardsModal() {
+      const viewer = getViewerPlayer();
+      const cards = viewer.cards || [];
+      document.getElementById('cards-next-bonus').textContent = getNextTradeBonus(gameState.tradeCount);
+      const icons = { triangle: '▲', square: '■', circle: '●', wild: '★' };
+      const container = document.getElementById('cards-container');
+      if (cards.length === 0) {
+        container.innerHTML = `<div class="col-span-full text-center text-xs text-slate-500 py-8">Sem cartas ainda. Conquiste um território no seu turno para ganhar uma!</div>`;
+      } else {
+        container.innerHTML = cards.map((c, idx) => {
+          const sel = selectedCardIndices.includes(idx);
+          return `<button onclick="toggleCardSelect(${idx})" class="p-3 rounded-xl border text-center transition-all ${sel ? 'bg-indigo-600/30 border-indigo-400 ring-2 ring-indigo-400' : 'bg-[#08101e] border-[#233550] hover:border-slate-500'}">
+            <div class="text-2xl ${c.shape === 'wild' ? 'text-amber-400' : 'text-indigo-300'}">${icons[c.shape]}</div>
+            <div class="text-xs font-bold text-white mt-1 truncate">${c.territoryName}</div>
+          </button>`;
+        }).join('');
+      }
+      document.getElementById('btn-trade-cards').disabled = !(isMyTurn() && gameState.phase === 'reinforce' && isValidCardSet(cards, selectedCardIndices));
+    }
+
+    function toggleCardSelect(idx) {
+      if (selectedCardIndices.includes(idx)) selectedCardIndices = selectedCardIndices.filter(i => i !== idx);
+      else if (selectedCardIndices.length < 3) selectedCardIndices.push(idx);
+      renderCardsModal();
+    }
+
+    function requestTradeCards() {
+      sendAction({ type: 'trade_cards', indices: [...selectedCardIndices] });
+      selectedCardIndices = [];
+      closeModal('modal-cards');
+    }
+
+    function openObjectiveModal() {
+      const viewer = getViewerPlayer();
+      document.getElementById('obj-player-label').textContent = `Objetivo Secreto de ${viewer.name}`;
+      document.getElementById('obj-text').textContent = viewer.objective ? viewer.objective.text : 'Dominação Total';
+      document.getElementById('obj-hidden-box').classList.remove('hidden');
+      document.getElementById('obj-revealed-box').classList.add('hidden');
+      openModal('modal-objective');
+    }
+
+    function revealObjectiveText() {
+      document.getElementById('obj-hidden-box').classList.add('hidden');
+      document.getElementById('obj-revealed-box').classList.remove('hidden');
+    }
+    function hideObjectiveText() {
+      document.getElementById('obj-hidden-box').classList.remove('hidden');
+      document.getElementById('obj-revealed-box').classList.add('hidden');
+    }
+
+    // ==================== INTELIGÊNCIA ARTIFICIAL (BOTS) ====================
+    function checkBotTurn() {
+      clearTimeout(botTimeout);
+      if (!fullGameState || fullGameState.winner) return;
+      if (mode === 'online' && !isHost) return;
+      const cur = fullGameState.players[fullGameState.currentPlayerIndex];
+      if (!cur.isBot) return;
+      botTimeout = setTimeout(() => runBotStep(), 600);
+    }
+
+    function runBotStep() {
+      if (!fullGameState || fullGameState.winner) return;
+      const bot = fullGameState.players[fullGameState.currentPlayerIndex];
+      if (!bot.isBot) return;
+
+      const ownedIds = Object.keys(fullGameState.territories).filter(tid => fullGameState.territories[tid].ownerId === bot.id);
+
+      if (fullGameState.phase === 'reinforce') {
+        // Trocar cartas se possível
+        if (bot.cards.length >= 3) {
+          outer: for (let i = 0; i < bot.cards.length; i++) {
+            for (let j = i + 1; j < bot.cards.length; j++) {
+              for (let k = j + 1; k < bot.cards.length; k++) {
+                if (isValidCardSet(bot.cards, [i, j, k])) {
+                  executeGameAction(bot.id, { type: 'trade_cards', indices: [i, j, k] });
+                  break outer;
+                }
+              }
+            }
+          }
+        }
+        const borders = ownedIds.filter(tid => TERRITORY_MAP[tid].adj.some(a => fullGameState.territories[a].ownerId !== bot.id));
+        const targets = borders.length > 0 ? borders : ownedIds;
+        if (fullGameState.reinforcementsLeft > 0) {
+          const pick = targets[Math.floor(Math.random() * targets.length)];
+          executeGameAction(bot.id, { type: 'place_troop', territoryId: pick, amount: fullGameState.reinforcementsLeft });
+        }
+        executeGameAction(bot.id, { type: 'end_phase' });
+        return;
+      }
+
+      if (fullGameState.phase === 'attack') {
+        if (fullGameState.pendingConquest) {
+          const pc = fullGameState.pendingConquest;
+          executeGameAction(bot.id, { type: 'conquest_move', amount: Math.max(1, Math.floor(pc.maxMove / 2)) });
+          return;
+        }
+        const myStrong = ownedIds.filter(tid => fullGameState.territories[tid].troops >= 3);
+        let best = null;
+        for (const fromId of myStrong) {
+          const fTroops = fullGameState.territories[fromId].troops;
+          for (const toId of TERRITORY_MAP[fromId].adj) {
+            const dSt = fullGameState.territories[toId];
+            if (dSt.ownerId !== bot.id && fTroops >= dSt.troops + 2) {
+              best = { fromId, toId };
+              break;
+            }
+          }
+          if (best) break;
+        }
+        if (best) {
+          executeGameAction(bot.id, { type: 'attack', fromId: best.fromId, toId: best.toId, dice: 3 });
+          return;
+        }
+        executeGameAction(bot.id, { type: 'end_phase' });
+        return;
+      }
+
+      if (fullGameState.phase === 'fortify') {
+        const internal = ownedIds.find(tid =>
+          fullGameState.territories[tid].troops > 2 &&
+          TERRITORY_MAP[tid].adj.every(a => fullGameState.territories[a].ownerId === bot.id)
+        );
+        if (internal) {
+          const dest = TERRITORY_MAP[internal].adj[0];
+          const amt = fullGameState.territories[internal].troops - 1;
+          executeGameAction(bot.id, { type: 'fortify', fromId: internal, toId: dest, amount: amt });
+        }
+        executeGameAction(bot.id, { type: 'end_phase' });
+      }
+    }
+
+    // ==================== SAÍDA & INICIALIZAÇÃO ====================
+    function confirmExitGame() {
+      showConfirm('Deseja sair da partida atual e voltar ao menu?', exitToLobby);
+    }
+
+    function exitToLobby() {
+      clearTimeout(botTimeout);
+      cleanupPeer();
+      fullGameState = null;
+      gameState = null;
+      combatState = null;
+      selectedTerritoryId = null;
+      closeModal('modal-victory');
+      closeModal('modal-combat');
+      document.getElementById('screen-game').classList.add('hidden');
+      document.getElementById('screen-lobby').classList.remove('hidden');
+      setPeerStatus('PeerJS WebRTC Pronto', 'bg-emerald-400');
+      showLobbyPanel('menu');
+    }
+
+    window.onload = () => {
+      initMapSVG();
+      // Auto-preencher código se veio por link de convite (?room=XXXXXX)
+      const params = new URLSearchParams(window.location.search);
+      const roomParam = params.get('room');
+      if (roomParam && roomParam.trim().length === 6) {
+        document.getElementById('join-room-code').value = roomParam.trim().toUpperCase();
+        showLobbyPanel('join-online');
+        showToast(`Código ${roomParam.trim().toUpperCase()} detectado! Escolha seu nome e entre.`, '🔗');
+      }
+    };
+  </script>
+</body>
+
+</html>

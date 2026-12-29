@@ -1,0 +1,947 @@
+import type { BotDifficulty } from '@/application/bots/bot-strategy';
+import type { LobbyState } from '@/application/protocol/messages';
+import type { PlayerId } from '@/domain/model/ids';
+import {
+  ARMY_COLORS,
+  DEFAULT_GAME_RULES,
+  type ArmyColor,
+  type FortifyMode,
+  type GameRules,
+  type OccupationMaxMode,
+  type VictoryMode,
+} from '@/domain/model/rules';
+import {
+  BOT_DIFFICULTY_LABELS,
+  FORTIFY_MODE_LABELS,
+  OCCUPATION_MAX_LABELS,
+  VICTORY_MODE_LABELS,
+} from '@/presentation/i18n/pt-BR';
+import { ARMY_PALETTE } from '@/presentation/map/palette';
+import { clearChildren, el } from '@/presentation/ui/dom';
+
+export interface LocalPlayerConfig {
+  name: string;
+  color: ArmyColor;
+  kind: 'human' | 'bot';
+  botDifficulty: BotDifficulty;
+}
+
+export interface LobbyViewActions {
+  onCreateOnline(params: { name: string; color: ArmyColor; rules: Partial<GameRules> }): void;
+  onJoinOnline(params: {
+    roomCode: string;
+    name: string;
+    color: ArmyColor;
+    spectate: boolean;
+  }): void;
+  onResumeSaved(roomCode: string): void;
+  onStartLocal(params: { players: readonly LocalPlayerConfig[]; rules: Partial<GameRules> }): void;
+  onCopyCode(code: string): void;
+  onCopyInviteLink(code: string): void;
+  onUpdateRules(rules: Partial<GameRules>): void;
+  onAddBot(difficulty: BotDifficulty): void;
+  onRemoveBot(botId: PlayerId): void;
+  onStartOnline(): void;
+  onLeaveOnline(): void;
+}
+
+type LobbyPanel = 'menu' | 'create' | 'join' | 'waiting' | 'local';
+
+export class LobbyView {
+  readonly element: HTMLElement;
+  private readonly contentEl: HTMLElement;
+  private readonly actions: LobbyViewActions;
+
+  private panel: LobbyPanel = 'menu';
+  private savedRoomCode: string | null = null;
+  private waitingLobby: LobbyState | null = null;
+  private mySeatId: PlayerId | null = null;
+  private isHost = false;
+  private busy = false;
+
+  // Draft form states
+  private playerName = 'Comandante';
+  private roomCodeInput = '';
+  private selectedColor: ArmyColor = 'blue';
+  private joinAsSpectator = false;
+  private draftRules: GameRules = { ...DEFAULT_GAME_RULES };
+  private localPlayers: LocalPlayerConfig[] = [
+    { name: 'Jogador 1', color: 'blue', kind: 'human', botDifficulty: 'normal' },
+    { name: 'Bot Qin ShiHuang', color: 'red', kind: 'bot', botDifficulty: 'normal' },
+    { name: 'Bot Solimão', color: 'green', kind: 'bot', botDifficulty: 'hard' },
+  ];
+  private botAddDifficulty: BotDifficulty = 'normal';
+
+  constructor(actions: LobbyViewActions) {
+    this.actions = actions;
+    this.contentEl = el('div', { className: 'p-5 sm:p-7 space-y-5' });
+
+    const header = el(
+      'div',
+      {
+        className: 'tex-wood-bar px-6 py-5 border-b border-[#c4a259]/45 flex flex-wrap items-center justify-between gap-3',
+      },
+      el(
+        'div',
+        { className: 'flex items-center gap-3.5' },
+        el('div', {
+          className: 'w-12 h-12 rounded-xl bg-gradient-to-br from-[#c4a259] to-[#7f5e24] flex items-center justify-center text-[#16110c] font-extrabold text-2xl shadow-lg',
+          text: 'W',
+        }),
+        el(
+          'div',
+          undefined,
+          el('h1', { className: 'text-2xl sm:text-3xl font-extrabold tracking-wider text-[#edd26f]', text: 'WAR TÁTICO' }),
+          el('p', {
+            className: 'text-xs text-slate-400',
+            text: 'Tabuleiro 3D Natural Earth 50m • Regras Grow • Online WebRTC & Local',
+          })
+        )
+      ),
+      el('div', {
+        className: 'px-3 py-1 rounded-full text-[11px] font-semibold bg-[#0b1824] border border-[#c4a259]/35 text-emerald-300',
+        text: '● Pronto para jogar',
+      })
+    );
+
+    const card = el(
+      'div',
+      {
+        className: 'tex-gunmetal w-full max-w-4xl rounded-2xl border border-[#c4a259]/45 shadow-2xl overflow-hidden backdrop-blur-md',
+      },
+      header,
+      this.contentEl
+    );
+
+    this.element = el(
+      'div',
+      {
+        className: 'tex-warroom-bg h-full w-full overflow-y-auto flex items-center justify-center p-4',
+      },
+      card
+    );
+
+    this.render();
+  }
+
+  setSavedRoomCode(code: string | null): void {
+    this.savedRoomCode = code;
+    if (this.panel === 'menu') this.render();
+  }
+
+  prefillJoinRoom(code: string): void {
+    this.roomCodeInput = code.toUpperCase();
+    this.panel = 'join';
+    this.render();
+  }
+
+  setBusy(busy: boolean): void {
+    this.busy = busy;
+    this.render();
+  }
+
+  showMenu(): void {
+    this.panel = 'menu';
+    this.waitingLobby = null;
+    this.busy = false;
+    this.render();
+  }
+
+  updateWaitingLobby(lobby: LobbyState, mySeatId: PlayerId | null): void {
+    this.waitingLobby = lobby;
+    this.mySeatId = mySeatId;
+    this.isHost = lobby.seats.some((s) => s.id === mySeatId && s.isHost);
+    this.panel = 'waiting';
+    this.busy = false;
+    this.render();
+  }
+
+  private render(): void {
+    clearChildren(this.contentEl);
+    if (this.panel === 'menu') this.renderMenu();
+    else if (this.panel === 'create') this.renderCreate();
+    else if (this.panel === 'join') this.renderJoin();
+    else if (this.panel === 'waiting') this.renderWaiting();
+    else this.renderLocal();
+  }
+
+  private renderMenu(): void {
+    const resumeBanner = this.savedRoomCode
+      ? el(
+          'div',
+          {
+            className: 'flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#19150e] border border-[#c4a259]/55 p-3.5',
+          },
+          el('div', {
+            className: 'text-xs sm:text-sm text-amber-200',
+            text: `Partida salva encontrada (Sala ${this.savedRoomCode}).`,
+          }),
+          el('button', {
+            type: 'button',
+            className: 'px-4 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] text-slate-950 font-bold text-xs',
+            text: 'Retomar Partida',
+            on: { click: () => this.savedRoomCode && this.actions.onResumeSaved(this.savedRoomCode) },
+          })
+        )
+      : null;
+
+    const menuButton = (
+      title: string,
+      subtitle: string,
+      accent: string,
+      onClick: () => void
+    ) =>
+      el(
+        'button',
+        {
+          type: 'button',
+          className: `text-left p-5 rounded-xl bg-[#112030] hover:bg-[#172b40] border border-slate-700/80 ${accent} transition shadow-lg space-y-1.5`,
+          on: { click: onClick },
+        },
+        el('h2', { className: 'text-lg font-bold text-white', text: title }),
+        el('p', { className: 'text-xs text-slate-400 leading-relaxed', text: subtitle })
+      );
+
+    this.contentEl.append(
+      resumeBanner ?? '',
+      el(
+        'div',
+        { className: 'grid grid-cols-1 md:grid-cols-3 gap-4' },
+        menuButton(
+          'Criar Sala Online',
+          'Gere um link de convite e configure as regras para jogar com amigos.',
+          'hover:border-[#c4a259]',
+          () => {
+            this.panel = 'create';
+            this.render();
+          }
+        ),
+        menuButton(
+          'Entrar na Sala',
+          'Digite o código de 6 caracteres ou abra o link enviado pelo anfitrião.',
+          'hover:border-sky-400',
+          () => {
+            this.panel = 'join';
+            this.render();
+          }
+        ),
+        menuButton(
+          'Modo Local / vs IA',
+          'Jogue contra bots inteligentes ou revezando no mesmo computador.',
+          'hover:border-emerald-400',
+          () => {
+            this.panel = 'local';
+            this.render();
+          }
+        )
+      ),
+      el(
+        'div',
+        { className: 'rounded-xl bg-[#08121c] border border-slate-800 px-4 py-3 text-xs text-slate-400 flex flex-wrap justify-between gap-2' },
+        el('span', { text: '★ 8 Impérios históricos • Figuras de cartas aleatórias a cada partida • Remanejamento configurável' }),
+        el('span', { className: 'text-[#edd26f] font-semibold', text: 'Mapa 3D Natural Earth' })
+      )
+    );
+  }
+
+  private renderBackHeader(title: string): HTMLElement {
+    return el(
+      'div',
+      { className: 'flex items-center justify-between' },
+      el('h2', { className: 'text-xl font-bold text-[#edd26f]', text: title }),
+      el('button', {
+        type: 'button',
+        className: 'px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200',
+        text: '← Voltar',
+        on: {
+          click: () => {
+            this.panel = 'menu';
+            this.render();
+          },
+        },
+      })
+    );
+  }
+
+  private renderEmpirePicker(selected: ArmyColor, onPick: (color: ArmyColor) => void): HTMLElement {
+    return el(
+      'div',
+      { className: 'grid grid-cols-2 sm:grid-cols-4 gap-2.5' },
+      ...ARMY_COLORS.map((color) => {
+        const pal = ARMY_PALETTE[color];
+        const active = selected === color;
+        return el(
+          'button',
+          {
+            type: 'button',
+            className: `flex flex-col items-start gap-1 p-2.5 rounded-xl border text-left transition cursor-pointer ${
+              active
+                ? 'border-[#edd26f] bg-[#1a293a] ring-2 ring-[#edd26f]/70 shadow-lg'
+                : 'border-slate-700 bg-[#08121c] hover:border-slate-500 hover:bg-[#0d1c2c]'
+            }`,
+            on: { click: () => onPick(color) },
+          },
+          el(
+            'div',
+            { className: 'w-full flex items-center justify-between gap-2' },
+            el('span', {
+              className: 'w-5 h-5 rounded-full border border-white/50 shadow shrink-0 flex items-center justify-center text-[10px] font-bold',
+              style: { backgroundColor: pal.fill, color: pal.text },
+              text: pal.symbol,
+            }),
+            el('span', {
+              className: 'text-[10px] font-bold uppercase tracking-wider',
+              style: { color: pal.emblem },
+              text: pal.label,
+            })
+          ),
+          el('div', {
+            className: 'text-xs font-extrabold text-white leading-tight truncate w-full',
+            text: pal.emperor,
+          }),
+          el('div', {
+            className: 'text-[10px] font-medium text-slate-400 leading-tight truncate w-full',
+            text: `Império ${pal.empire}`,
+          })
+        );
+      })
+    );
+  }
+
+  private renderRulesFields(): HTMLElement {
+    const selectStyle =
+      'w-full px-3 py-2 rounded-lg bg-[#08121c] border border-slate-700 text-white text-xs focus:outline-none focus:border-[#c4a259]';
+
+    return el(
+      'div',
+      { className: 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 rounded-xl bg-[#08121c]/70 border border-slate-800 p-3.5' },
+      el(
+        'label',
+        { className: 'space-y-1' },
+        el('span', { className: 'block text-[11px] font-semibold text-slate-300', text: 'Modo de Vitória' }),
+        el(
+          'select',
+          {
+            className: selectStyle,
+            value: this.draftRules.victoryMode,
+            on: {
+              change: (e) => {
+                this.draftRules = {
+                  ...this.draftRules,
+                  victoryMode: (e.target as HTMLSelectElement).value as VictoryMode,
+                };
+              },
+            },
+          },
+          el('option', { value: 'objective', text: VICTORY_MODE_LABELS.objective }),
+          el('option', { value: 'domination', text: VICTORY_MODE_LABELS.domination })
+        )
+      ),
+      el(
+        'label',
+        { className: 'space-y-1' },
+        el('span', { className: 'block text-[11px] font-semibold text-slate-300', text: 'Remanejamento (RN-40)' }),
+        el(
+          'select',
+          {
+            className: selectStyle,
+            value: this.draftRules.fortifyMode,
+            on: {
+              change: (e) => {
+                this.draftRules = {
+                  ...this.draftRules,
+                  fortifyMode: (e.target as HTMLSelectElement).value as FortifyMode,
+                };
+              },
+            },
+          },
+          el('option', { value: 'connectedPath', text: 'Caminho conectado (Padrão)' }),
+          el('option', { value: 'adjacentOnce', text: FORTIFY_MODE_LABELS.adjacentOnce })
+        )
+      ),
+      el(
+        'label',
+        { className: 'space-y-1' },
+        el('span', { className: 'block text-[11px] font-semibold text-slate-300', text: 'Ocupação máxima (RN-34)' }),
+        el(
+          'select',
+          {
+            className: selectStyle,
+            value: this.draftRules.occupationMax,
+            on: {
+              change: (e) => {
+                this.draftRules = {
+                  ...this.draftRules,
+                  occupationMax: (e.target as HTMLSelectElement).value as OccupationMaxMode,
+                };
+              },
+            },
+          },
+          el('option', { value: 'diceUsed', text: OCCUPATION_MAX_LABELS.diceUsed }),
+          el('option', { value: 'allButOne', text: OCCUPATION_MAX_LABELS.allButOne })
+        )
+      ),
+      el(
+        'label',
+        { className: 'space-y-1' },
+        el('span', { className: 'block text-[11px] font-semibold text-slate-300', text: 'Tempo por turno (RN-71)' }),
+        el(
+          'select',
+          {
+            className: selectStyle,
+            value: this.draftRules.turnTimeLimitSec === null ? 'none' : String(this.draftRules.turnTimeLimitSec),
+            on: {
+              change: (e) => {
+                const raw = (e.target as HTMLSelectElement).value;
+                this.draftRules = {
+                  ...this.draftRules,
+                  turnTimeLimitSec: raw === 'none' ? null : Number(raw),
+                };
+              },
+            },
+          },
+          el('option', { value: 'none', text: 'Sem limite' }),
+          el('option', { value: '60', text: '60 segundos' }),
+          el('option', { value: '90', text: '90 segundos' }),
+          el('option', { value: '120', text: '2 minutos' }),
+          el('option', { value: '180', text: '3 minutos' })
+        )
+      ),
+      el(
+        'label',
+        { className: 'flex items-center gap-2 text-xs text-slate-300 pt-1' },
+        el('input', {
+          type: 'checkbox',
+          checked: this.draftRules.firstRoundNoAttack,
+          className: 'accent-[#c4a259]',
+          on: {
+            change: (e) => {
+              this.draftRules = {
+                ...this.draftRules,
+                firstRoundNoAttack: (e.target as HTMLInputElement).checked,
+              };
+            },
+          },
+        }),
+        '1ª rodada sem ataque'
+      ),
+      el(
+        'label',
+        { className: 'flex items-center gap-2 text-xs text-slate-300 pt-1' },
+        el('input', {
+          type: 'checkbox',
+          checked: this.draftRules.continentBonusRestricted,
+          className: 'accent-[#c4a259]',
+          on: {
+            change: (e) => {
+              this.draftRules = {
+                ...this.draftRules,
+                continentBonusRestricted: (e.target as HTMLInputElement).checked,
+              };
+            },
+          },
+        }),
+        'Bônus continente restrito'
+      ),
+      el(
+        'label',
+        { className: 'flex items-center gap-2 text-xs text-slate-300 pt-1' },
+        el('input', {
+          type: 'checkbox',
+          checked: this.draftRules.occupiedArmiesCanFortify,
+          className: 'accent-[#c4a259]',
+          on: {
+            change: (e) => {
+              this.draftRules = {
+                ...this.draftRules,
+                occupiedArmiesCanFortify: (e.target as HTMLInputElement).checked,
+              };
+            },
+          },
+        }),
+        'Ocupadas podem remanejar'
+      )
+    );
+  }
+
+  private renderCreate(): void {
+    this.contentEl.append(
+      this.renderBackHeader('Criar Sala Online'),
+      el(
+        'div',
+        { className: 'space-y-4' },
+        el(
+          'label',
+          { className: 'block space-y-1.5' },
+          el('span', { className: 'text-xs font-semibold text-slate-300', text: 'Seu Nome de Comandante' }),
+          el('input', {
+            type: 'text',
+            maxLength: 16,
+            value: this.playerName,
+            placeholder: 'Ex: General Silva',
+            className: 'w-full px-3.5 py-2.5 rounded-lg bg-[#08121c] border border-slate-700 text-white text-sm focus:outline-none focus:border-[#c4a259]',
+            on: {
+              input: (e) => {
+                this.playerName = (e.target as HTMLInputElement).value;
+              },
+            },
+          })
+        ),
+        el(
+          'div',
+          { className: 'space-y-1.5' },
+          el('span', { className: 'block text-xs font-semibold text-slate-300', text: 'Escolha seu Império' }),
+          this.renderEmpirePicker(this.selectedColor, (c) => {
+            this.selectedColor = c;
+            this.render();
+          })
+        ),
+        this.renderRulesFields(),
+        el(
+          'div',
+          { className: 'flex justify-end' },
+          el('button', {
+            type: 'button',
+            disabled: this.busy,
+            className: 'px-6 py-3 rounded-xl bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-50 text-slate-950 font-bold text-sm shadow-lg',
+            text: this.busy ? 'Criando sala...' : 'Criar Sala e Gerar Código',
+            on: {
+              click: () =>
+                this.actions.onCreateOnline({
+                  name: this.playerName.trim() || 'Comandante',
+                  color: this.selectedColor,
+                  rules: this.draftRules,
+                }),
+            },
+          })
+        )
+      )
+    );
+  }
+
+  private renderJoin(): void {
+    this.contentEl.append(
+      this.renderBackHeader('Entrar em Sala Online'),
+      el(
+        'div',
+        { className: 'space-y-4' },
+        el(
+          'div',
+          { className: 'grid grid-cols-1 sm:grid-cols-2 gap-4' },
+          el(
+            'label',
+            { className: 'block space-y-1.5' },
+            el('span', { className: 'text-xs font-semibold text-slate-300', text: 'Código da Sala (6 caracteres)' }),
+            el('input', {
+              type: 'text',
+              maxLength: 6,
+              value: this.roomCodeInput,
+              placeholder: 'A7K9P2',
+              className: 'w-full px-3.5 py-2.5 rounded-lg bg-[#08121c] border border-slate-700 text-white uppercase tracking-widest font-mono text-base focus:outline-none focus:border-sky-400',
+              on: {
+                input: (e) => {
+                  this.roomCodeInput = (e.target as HTMLInputElement).value.toUpperCase();
+                },
+              },
+            })
+          ),
+          el(
+            'label',
+            { className: 'block space-y-1.5' },
+            el('span', { className: 'text-xs font-semibold text-slate-300', text: 'Seu Nome de Comandante' }),
+            el('input', {
+              type: 'text',
+              maxLength: 16,
+              value: this.playerName,
+              placeholder: 'Ex: Marechal Ana',
+              className: 'w-full px-3.5 py-2.5 rounded-lg bg-[#08121c] border border-slate-700 text-white text-sm focus:outline-none focus:border-sky-400',
+              on: {
+                input: (e) => {
+                  this.playerName = (e.target as HTMLInputElement).value;
+                },
+              },
+            })
+          )
+        ),
+        el(
+          'div',
+          { className: 'space-y-1.5' },
+          el('span', { className: 'block text-xs font-semibold text-slate-300', text: 'Império Preferido' }),
+          this.renderEmpirePicker(this.selectedColor, (c) => {
+            this.selectedColor = c;
+            this.render();
+          })
+        ),
+        el(
+          'label',
+          { className: 'inline-flex items-center gap-2 text-xs text-slate-300' },
+          el('input', {
+            type: 'checkbox',
+            checked: this.joinAsSpectator,
+            className: 'accent-sky-400',
+            on: {
+              change: (e) => {
+                this.joinAsSpectator = (e.target as HTMLInputElement).checked;
+              },
+            },
+          }),
+          'Entrar como espectador (somente assistir, sem ocupar assento)'
+        ),
+        el(
+          'div',
+          { className: 'flex justify-end' },
+          el('button', {
+            type: 'button',
+            disabled: this.busy,
+            className: 'px-6 py-3 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-bold text-sm shadow-lg',
+            text: this.busy ? 'Conectando...' : 'Conectar à Sala',
+            on: {
+              click: () =>
+                this.actions.onJoinOnline({
+                  roomCode: this.roomCodeInput.trim().toUpperCase(),
+                  name: this.playerName.trim() || 'Estrategista',
+                  color: this.selectedColor,
+                  spectate: this.joinAsSpectator,
+                }),
+            },
+          })
+        )
+      )
+    );
+  }
+
+  private renderWaiting(): void {
+    const lobby = this.waitingLobby;
+    if (!lobby) return;
+
+    const rulesSummary = el(
+      'div',
+      { className: 'flex flex-wrap gap-2 text-[11px] text-slate-300' },
+      el('span', {
+        className: 'px-2.5 py-1 rounded-md bg-[#08121c] border border-slate-700',
+        text: VICTORY_MODE_LABELS[lobby.rules.victoryMode],
+      }),
+      el('span', {
+        className: 'px-2.5 py-1 rounded-md bg-[#08121c] border border-slate-700',
+        text: `Remanejamento: ${FORTIFY_MODE_LABELS[lobby.rules.fortifyMode]}`,
+      }),
+      el('span', {
+        className: 'px-2.5 py-1 rounded-md bg-[#08121c] border border-slate-700',
+        text: lobby.rules.firstRoundNoAttack ? '1ª rodada sem ataque' : 'Ataque na 1ª rodada',
+      })
+    );
+
+    const botControls =
+      this.isHost && lobby.seats.length < 6
+        ? el(
+            'div',
+            { className: 'flex items-center gap-2' },
+            el(
+              'select',
+              {
+                className: 'px-2 py-1.5 rounded-lg bg-[#08121c] border border-slate-700 text-xs text-white',
+                value: this.botAddDifficulty,
+                on: {
+                  change: (e) => {
+                    this.botAddDifficulty = (e.target as HTMLSelectElement).value as BotDifficulty;
+                  },
+                },
+              },
+              el('option', { value: 'easy', text: 'Bot Fácil' }),
+              el('option', { value: 'normal', text: 'Bot Normal' }),
+              el('option', { value: 'hard', text: 'Bot Difícil' })
+            ),
+            el('button', {
+              type: 'button',
+              className: 'px-3 py-1.5 rounded-lg bg-indigo-700/60 hover:bg-indigo-600/70 border border-indigo-400/40 text-indigo-100 text-xs font-semibold',
+              text: '+ Adicionar Bot',
+              on: { click: () => this.actions.onAddBot(this.botAddDifficulty) },
+            })
+          )
+        : null;
+
+    this.contentEl.append(
+      el(
+        'div',
+        { className: 'rounded-xl bg-[#08121c] border border-[#c4a259]/40 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3' },
+        el(
+          'div',
+          undefined,
+          el('div', { className: 'text-[11px] uppercase tracking-wider text-slate-400', text: 'Código da Sala' }),
+          el(
+            'div',
+            { className: 'flex flex-wrap items-center gap-2 mt-1' },
+            el('span', { className: 'font-mono text-3xl font-extrabold tracking-widest text-[#edd26f]', text: lobby.roomCode }),
+            el('button', {
+              type: 'button',
+              className: 'px-3 py-1.5 rounded-lg bg-[#c4a259]/20 hover:bg-[#c4a259]/30 border border-[#c4a259]/50 text-[#edd26f] text-xs font-semibold',
+              text: 'Copiar Código',
+              on: { click: () => this.actions.onCopyCode(lobby.roomCode) },
+            }),
+            el('button', {
+              type: 'button',
+              className: 'px-3 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-xs font-semibold',
+              text: 'Copiar Link de Convite',
+              on: { click: () => this.actions.onCopyInviteLink(lobby.roomCode) },
+            })
+          )
+        ),
+        this.isHost
+          ? el(
+              'button',
+              {
+                type: 'button',
+                className: 'self-start md:self-center px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-slate-200',
+                text: `Trocar remanejamento → ${lobby.rules.fortifyMode === 'connectedPath' ? 'Adjacentes' : 'Conectado'}`,
+                on: {
+                  click: () =>
+                    this.actions.onUpdateRules({
+                      fortifyMode:
+                        lobby.rules.fortifyMode === 'connectedPath'
+                          ? 'adjacentOnce'
+                          : 'connectedPath',
+                    }),
+                },
+              }
+            )
+          : null
+      ),
+      rulesSummary,
+      el(
+        'div',
+        { className: 'space-y-2' },
+        el(
+          'div',
+          { className: 'flex flex-wrap items-center justify-between gap-2' },
+          el('h3', {
+            className: 'text-sm font-bold text-slate-200',
+            text: `Jogadores na Sala (${lobby.seats.length}/6)`,
+          }),
+          botControls ?? ''
+        ),
+        el(
+          'div',
+          { className: 'grid grid-cols-1 sm:grid-cols-2 gap-2.5' },
+          ...lobby.seats.map((seat) => {
+            const pal = ARMY_PALETTE[seat.color];
+            return el(
+              'div',
+              { className: 'flex items-center justify-between rounded-xl bg-[#08121c] border border-slate-800 px-3.5 py-2.5' },
+              el(
+                'div',
+                { className: 'flex items-center gap-2.5 min-w-0' },
+                el('span', {
+                  className: 'w-4 h-4 rounded-full border border-white/40 shrink-0',
+                  style: { backgroundColor: pal.fill },
+                }),
+                el(
+                  'div',
+                  { className: 'min-w-0' },
+                  el('div', {
+                    className: 'text-sm font-semibold text-white truncate',
+                    text: seat.name + (seat.id === this.mySeatId ? ' (Você)' : ''),
+                  }),
+                  el('div', {
+                    className: 'text-[10px] font-medium truncate',
+                    style: { color: pal.emblem },
+                    text: `Império ${pal.empire} • ${pal.emperor}`,
+                  })
+                )
+              ),
+              el(
+                'div',
+                { className: 'flex items-center gap-2 shrink-0' },
+                el('span', {
+                  className: 'text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300',
+                  text: seat.isHost
+                    ? 'HOST'
+                    : seat.kind === 'bot'
+                      ? `BOT (${BOT_DIFFICULTY_LABELS[seat.botDifficulty ?? 'normal']})`
+                      : seat.connected
+                        ? '● ONLINE'
+                        : '○ OFF',
+                }),
+                this.isHost && seat.kind === 'bot'
+                  ? el('button', {
+                      type: 'button',
+                      className: 'text-slate-400 hover:text-red-400 font-bold text-base px-1',
+                      text: '×',
+                      on: { click: () => this.actions.onRemoveBot(seat.id) },
+                    })
+                  : null
+              )
+            );
+          })
+        )
+      ),
+      el(
+        'div',
+        { className: 'flex items-center justify-between pt-3 border-t border-slate-800' },
+        el('button', {
+          type: 'button',
+          className: 'px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold',
+          text: 'Sair da Sala',
+          on: { click: () => this.actions.onLeaveOnline() },
+        }),
+        this.isHost
+          ? el('button', {
+              type: 'button',
+              disabled: lobby.seats.length < 2,
+              className: 'px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold text-sm shadow-lg',
+              text: 'Iniciar Partida!',
+              on: { click: () => this.actions.onStartOnline() },
+            })
+          : el('span', {
+              className: 'text-xs text-[#edd26f]',
+              text: 'Aguardando o anfitrião iniciar a partida...',
+            })
+      )
+    );
+  }
+
+  private renderLocal(): void {
+    const usedColors = () => new Set(this.localPlayers.map((p) => p.color));
+    const addPlayer = (kind: 'human' | 'bot') => {
+      if (this.localPlayers.length >= 6) return;
+      const used = usedColors();
+      const color = ARMY_COLORS.find((c) => !used.has(c)) ?? 'blue';
+      const pal = ARMY_PALETTE[color];
+      this.localPlayers.push({
+        name: kind === 'bot' ? `Bot ${pal.emperor}` : `Jogador ${this.localPlayers.length + 1}`,
+        color,
+        kind,
+        botDifficulty: 'normal',
+      });
+      this.render();
+    };
+
+    this.contentEl.append(
+      this.renderBackHeader('Modo Local / vs IA'),
+      this.renderRulesFields(),
+      el(
+        'div',
+        { className: 'flex gap-2' },
+        el('button', {
+          type: 'button',
+          disabled: this.localPlayers.length >= 6,
+          className: 'px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-semibold text-white',
+          text: '+ Humano',
+          on: { click: () => addPlayer('human') },
+        }),
+        el('button', {
+          type: 'button',
+          disabled: this.localPlayers.length >= 6,
+          className: 'px-4 py-2 rounded-lg bg-indigo-900/70 hover:bg-indigo-800/80 disabled:opacity-40 border border-indigo-400/35 text-xs font-semibold text-indigo-100',
+          text: '+ Bot (IA)',
+          on: { click: () => addPlayer('bot') },
+        })
+      ),
+      el(
+        'div',
+        { className: 'space-y-2' },
+        ...this.localPlayers.map((player, idx) =>
+          el(
+            'div',
+            { className: 'flex flex-wrap items-center gap-2 rounded-xl bg-[#08121c] border border-slate-800 p-2.5' },
+            el('span', {
+              className: 'w-4 h-4 rounded-full border border-white/40 shrink-0',
+              style: { backgroundColor: ARMY_PALETTE[player.color].fill },
+            }),
+            el(
+              'select',
+              {
+                className: 'px-2 py-1.5 rounded-lg bg-[#112030] border border-slate-700 text-xs text-white max-w-[230px]',
+                value: player.color,
+                on: {
+                  change: (e) => {
+                    const prevColor = player.color;
+                    const nextColor = (e.target as HTMLSelectElement).value as ArmyColor;
+                    player.color = nextColor;
+                    if (
+                      player.kind === 'bot' &&
+                      player.name === `Bot ${ARMY_PALETTE[prevColor].emperor}`
+                    ) {
+                      player.name = `Bot ${ARMY_PALETTE[nextColor].emperor}`;
+                    }
+                    this.render();
+                  },
+                },
+              },
+              ...ARMY_COLORS.map((c) => {
+                const entry = ARMY_PALETTE[c];
+                return el('option', {
+                  value: c,
+                  text: `${entry.emperor} — ${entry.empire} (${entry.label})`,
+                });
+              })
+            ),
+            el('input', {
+              type: 'text',
+              maxLength: 16,
+              value: player.name,
+              className: 'flex-1 min-w-[120px] bg-transparent border-b border-slate-700 focus:border-[#c4a259] outline-none text-sm text-white px-1 py-0.5',
+              on: {
+                input: (e) => {
+                  player.name = (e.target as HTMLInputElement).value;
+                },
+              },
+            }),
+            player.kind === 'bot'
+              ? el(
+                  'select',
+                  {
+                    className: 'px-2 py-1 rounded-lg bg-indigo-950 border border-indigo-500/40 text-xs text-indigo-200',
+                    value: player.botDifficulty,
+                    on: {
+                      change: (e) => {
+                        player.botDifficulty = (e.target as HTMLSelectElement).value as BotDifficulty;
+                      },
+                    },
+                  },
+                  el('option', { value: 'easy', text: 'Fácil' }),
+                  el('option', { value: 'normal', text: 'Normal' }),
+                  el('option', { value: 'hard', text: 'Difícil' })
+                )
+              : el('span', {
+                  className: 'px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold',
+                  text: 'HUMANO',
+                }),
+            this.localPlayers.length > 2
+              ? el('button', {
+                  type: 'button',
+                  className: 'text-slate-500 hover:text-red-400 font-bold text-base px-1',
+                  text: '×',
+                  on: {
+                    click: () => {
+                      this.localPlayers.splice(idx, 1);
+                      this.render();
+                    },
+                  },
+                })
+              : null
+          )
+        )
+      ),
+      el(
+        'div',
+        { className: 'flex justify-end pt-2' },
+        el('button', {
+          type: 'button',
+          className: 'px-7 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg',
+          text: 'Iniciar Partida Local',
+          on: {
+            click: () =>
+              this.actions.onStartLocal({
+                players: this.localPlayers.map((p, i) => ({
+                  ...p,
+                  name: p.name.trim() || `Jogador ${i + 1}`,
+                })),
+                rules: this.draftRules,
+              }),
+          },
+        })
+      )
+    );
+  }
+}
+

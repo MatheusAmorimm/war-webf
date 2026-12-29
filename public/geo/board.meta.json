@@ -1,0 +1,860 @@
+{
+  "version": 1,
+  "boardId": "classic-42",
+  "territories": {
+    "alasca": {
+      "anchor": [
+        -43.43,
+        -20.24
+      ],
+      "bbox": {
+        "minX": -50.47,
+        "maxX": -39.88,
+        "minZ": -22.06,
+        "maxZ": -16.37
+      },
+      "area": 24.06
+    },
+    "mackenzie": {
+      "anchor": [
+        -36.65,
+        -19.87
+      ],
+      "bbox": {
+        "minX": -42.76,
+        "maxX": -17.9,
+        "minZ": -25.41,
+        "maxZ": -18.25
+      },
+      "area": 69.42
+    },
+    "groenlandia": {
+      "anchor": [
+        -14.93,
+        -22.71
+      ],
+      "bbox": {
+        "minX": -21.29,
+        "maxX": -7.12,
+        "minZ": -25.52,
+        "maxZ": -18.19
+      },
+      "area": 46.87
+    },
+    "vancouver": {
+      "anchor": [
+        -37.29,
+        -16.25
+      ],
+      "bbox": {
+        "minX": -42.33,
+        "maxX": -32.27,
+        "minZ": -18.25,
+        "maxZ": -14.02
+      },
+      "area": 32.02
+    },
+    "ottawa": {
+      "anchor": [
+        -31.51,
+        -15.98
+      ],
+      "bbox": {
+        "minX": -34.2,
+        "maxX": -26.74,
+        "minZ": -18.25,
+        "maxZ": -11.5
+      },
+      "area": 23.82
+    },
+    "labrador": {
+      "anchor": [
+        -24.39,
+        -16.29
+      ],
+      "bbox": {
+        "minX": -28.03,
+        "maxX": -20.1,
+        "minZ": -19.14,
+        "maxZ": -12.22
+      },
+      "area": 28.19
+    },
+    "california": {
+      "anchor": [
+        -39.21,
+        -10.89
+      ],
+      "bbox": {
+        "minX": -42.58,
+        "maxX": -34.98,
+        "minZ": -14.26,
+        "maxZ": -7.52
+      },
+      "area": 38.1
+    },
+    "novayork": {
+      "anchor": [
+        -32.64,
+        -10.42
+      ],
+      "bbox": {
+        "minX": -38.21,
+        "maxX": -24.61,
+        "minZ": -14.4,
+        "maxZ": -5.14
+      },
+      "area": 59.36
+    },
+    "mexico": {
+      "anchor": [
+        -37.68,
+        -5.07
+      ],
+      "bbox": {
+        "minX": -41.44,
+        "maxX": -30.1,
+        "minZ": -8.06,
+        "maxZ": 1.75
+      },
+      "area": 26.98
+    },
+    "venezuela": {
+      "anchor": [
+        -28.64,
+        2.6
+      ],
+      "bbox": {
+        "minX": -30.78,
+        "maxX": -21.7,
+        "minZ": -0.24,
+        "maxZ": 6.14
+      },
+      "area": 25.69
+    },
+    "peru": {
+      "anchor": [
+        -25.73,
+        11.02
+      ],
+      "bbox": {
+        "minX": -31.52,
+        "maxX": -23.38,
+        "minZ": 3.96,
+        "maxZ": 13.28
+      },
+      "area": 27.6
+    },
+    "brasil": {
+      "anchor": [
+        -20.81,
+        8.93
+      ],
+      "bbox": {
+        "minX": -29.05,
+        "maxX": -16.11,
+        "minZ": 2.51,
+        "maxZ": 17.5
+      },
+      "area": 89
+    },
+    "argentina": {
+      "anchor": [
+        -25.07,
+        15.49
+      ],
+      "bbox": {
+        "minX": -27.56,
+        "maxX": -21.3,
+        "minZ": 11.24,
+        "maxZ": 25.52
+      },
+      "area": 48.03
+    },
+    "islandia": {
+      "anchor": [
+        -9.44,
+        -19.88
+      ],
+      "bbox": {
+        "minX": -10.95,
+        "maxX": -8.14,
+        "minZ": -20.47,
+        "maxZ": -19.42
+      },
+      "area": 1.69
+    },
+    "inglaterra": {
+      "anchor": [
+        -5.07,
+        -15.71
+      ],
+      "bbox": {
+        "minX": -7.59,
+        "maxX": -4.11,
+        "minZ": -17.77,
+        "maxZ": -14.65
+      },
+      "area": 4.21
+    },
+    "suecia": {
+      "anchor": [
+        -0.99,
+        -18.74
+      ],
+      "bbox": {
+        "minX": -3.29,
+        "maxX": 3.75,
+        "minZ": -21.96,
+        "maxZ": -16.61
+      },
+      "area": 17.71
+    },
+    "franca": {
+      "anchor": [
+        -5.96,
+        -10.9
+      ],
+      "bbox": {
+        "minX": -7.52,
+        "maxX": 1.04,
+        "minZ": -15.04,
+        "maxZ": -9.34
+      },
+      "area": 18.69
+    },
+    "alemanha": {
+      "anchor": [
+        -1.42,
+        -14.99
+      ],
+      "bbox": {
+        "minX": -3.88,
+        "maxX": 0.87,
+        "minZ": -17.45,
+        "maxZ": -13.3
+      },
+      "area": 8.49
+    },
+    "polonia": {
+      "anchor": [
+        2.81,
+        -14.43
+      ],
+      "bbox": {
+        "minX": -0.64,
+        "maxX": 7.11,
+        "minZ": -18.12,
+        "maxZ": -8.92
+      },
+      "area": 29.13
+    },
+    "moscou": {
+      "anchor": [
+        8.07,
+        -17.59
+      ],
+      "bbox": {
+        "minX": 0.92,
+        "maxX": 12.72,
+        "minZ": -23.47,
+        "maxZ": -11.33
+      },
+      "area": 58.11
+    },
+    "argelia": {
+      "anchor": [
+        -5.19,
+        -2.37
+      ],
+      "bbox": {
+        "minX": -10.36,
+        "maxX": 0.57,
+        "minZ": -9.84,
+        "maxZ": 2.88
+      },
+      "area": 99.75
+    },
+    "egito": {
+      "anchor": [
+        2.67,
+        -5.64
+      ],
+      "bbox": {
+        "minX": -1.66,
+        "maxX": 7.33,
+        "minZ": -8.24,
+        "maxZ": -2.96
+      },
+      "area": 29.44
+    },
+    "congo": {
+      "anchor": [
+        1.92,
+        4.51
+      ],
+      "bbox": {
+        "minX": -1.78,
+        "maxX": 5.74,
+        "minZ": -4.48,
+        "maxZ": 11.43
+      },
+      "area": 68.26
+    },
+    "sudao": {
+      "anchor": [
+        9.05,
+        2.25
+      ],
+      "bbox": {
+        "minX": 2.57,
+        "maxX": 12.33,
+        "minZ": -3.93,
+        "maxZ": 9.01
+      },
+      "area": 58.52
+    },
+    "africasul": {
+      "anchor": [
+        3.07,
+        14.19
+      ],
+      "bbox": {
+        "minX": -0.77,
+        "maxX": 8.78,
+        "minZ": 7.66,
+        "maxZ": 17.9
+      },
+      "area": 51.54
+    },
+    "madagascar": {
+      "anchor": [
+        10.59,
+        11.44
+      ],
+      "bbox": {
+        "minX": 9.4,
+        "maxX": 11.93,
+        "minZ": 9.15,
+        "maxZ": 14.34
+      },
+      "area": 6.38
+    },
+    "omsk": {
+      "anchor": [
+        15.75,
+        -18.71
+      ],
+      "bbox": {
+        "minX": 9.49,
+        "maxX": 20.42,
+        "minZ": -23.78,
+        "maxZ": -14.45
+      },
+      "area": 42.41
+    },
+    "dudinka": {
+      "anchor": [
+        21.91,
+        -18.11
+      ],
+      "bbox": {
+        "minX": 15.88,
+        "maxX": 27.89,
+        "minZ": -23.99,
+        "maxZ": -14.64
+      },
+      "area": 59.48
+    },
+    "siberia": {
+      "anchor": [
+        28.73,
+        -19.78
+      ],
+      "bbox": {
+        "minX": 21.58,
+        "maxX": 33.93,
+        "minZ": -23.6,
+        "maxZ": -17.54
+      },
+      "area": 36.08
+    },
+    "vladivostok": {
+      "anchor": [
+        34.25,
+        -20
+      ],
+      "bbox": {
+        "minX": 28.32,
+        "maxX": 43.1,
+        "minZ": -23.52,
+        "maxZ": -8.68
+      },
+      "area": 43.73
+    },
+    "aral": {
+      "anchor": [
+        15.37,
+        -12.65
+      ],
+      "bbox": {
+        "minX": 9.03,
+        "maxX": 20.87,
+        "minZ": -16.61,
+        "maxZ": -6.78
+      },
+      "area": 59.15
+    },
+    "mongolia": {
+      "anchor": [
+        26,
+        -13.26
+      ],
+      "bbox": {
+        "minX": 21,
+        "maxX": 30.81,
+        "minZ": -15.42,
+        "maxZ": -11.47
+      },
+      "area": 20.46
+    },
+    "tchita": {
+      "anchor": [
+        28.49,
+        -16.18
+      ],
+      "bbox": {
+        "minX": 26.22,
+        "maxX": 36.42,
+        "minZ": -17.54,
+        "maxZ": -11.74
+      },
+      "area": 24.61
+    },
+    "orientemedio": {
+      "anchor": [
+        8.83,
+        -8.36
+      ],
+      "bbox": {
+        "minX": 3.32,
+        "maxX": 15.63,
+        "minZ": -12.22,
+        "maxZ": -0.32
+      },
+      "area": 70.13
+    },
+    "india": {
+      "anchor": [
+        21.26,
+        -4.45
+      ],
+      "bbox": {
+        "minX": 14.69,
+        "maxX": 26.44,
+        "minZ": -9.72,
+        "maxZ": 2.23
+      },
+      "area": 48.79
+    },
+    "china": {
+      "anchor": [
+        28.84,
+        -8.61
+      ],
+      "bbox": {
+        "minX": 17.94,
+        "maxX": 35.07,
+        "minZ": -15.94,
+        "maxZ": -2.47
+      },
+      "area": 112.94
+    },
+    "japao": {
+      "anchor": [
+        38.43,
+        -9.42
+      ],
+      "bbox": {
+        "minX": 36.04,
+        "maxX": 39.25,
+        "minZ": -12.96,
+        "maxZ": -7.4
+      },
+      "area": 4.4
+    },
+    "vietna": {
+      "anchor": [
+        28.61,
+        -2.15
+      ],
+      "bbox": {
+        "minX": 25.27,
+        "maxX": 31.37,
+        "minZ": -6.44,
+        "maxZ": 4
+      },
+      "area": 21.72
+    },
+    "sumatra": {
+      "anchor": [
+        29.48,
+        5.41
+      ],
+      "bbox": {
+        "minX": 26.88,
+        "maxX": 34.68,
+        "minZ": 2.36,
+        "maxZ": 8.01
+      },
+      "area": 5.97
+    },
+    "borneu": {
+      "anchor": [
+        33.25,
+        4.27
+      ],
+      "bbox": {
+        "minX": 31.46,
+        "maxX": 37.21,
+        "minZ": -2.62,
+        "maxZ": 6.51
+      },
+      "area": 11.85
+    },
+    "novaguine": {
+      "anchor": [
+        42.28,
+        6.69
+      ],
+      "bbox": {
+        "minX": 37.59,
+        "maxX": 46.94,
+        "minZ": 3.68,
+        "maxZ": 8.6
+      },
+      "area": 9.01
+    },
+    "australia": {
+      "anchor": [
+        38.57,
+        13.71
+      ],
+      "bbox": {
+        "minX": 31.34,
+        "maxX": 50.47,
+        "minZ": 8.62,
+        "maxZ": 22.41
+      },
+      "area": 89
+    }
+  },
+  "seaRoutes": [
+    {
+      "from": "alasca",
+      "to": "vladivostok",
+      "fromPoint": [
+        -50.47,
+        -20.24
+      ],
+      "toPoint": [
+        43.1,
+        -20
+      ],
+      "wrap": true
+    },
+    {
+      "from": "groenlandia",
+      "to": "ottawa",
+      "fromPoint": [
+        -21.29,
+        -24.12
+      ],
+      "toPoint": [
+        -27.8,
+        -16.52
+      ],
+      "wrap": false
+    },
+    {
+      "from": "groenlandia",
+      "to": "labrador",
+      "fromPoint": [
+        -17.81,
+        -18.9
+      ],
+      "toPoint": [
+        -20.79,
+        -16.31
+      ],
+      "wrap": false
+    },
+    {
+      "from": "groenlandia",
+      "to": "islandia",
+      "fromPoint": [
+        -10.54,
+        -21.49
+      ],
+      "toPoint": [
+        -10.38,
+        -20.44
+      ],
+      "wrap": false
+    },
+    {
+      "from": "ottawa",
+      "to": "california",
+      "fromPoint": [
+        -34.2,
+        -14.26
+      ],
+      "toPoint": [
+        -34.98,
+        -14.26
+      ],
+      "wrap": false
+    },
+    {
+      "from": "brasil",
+      "to": "argelia",
+      "fromPoint": [
+        -16.37,
+        6.48
+      ],
+      "toPoint": [
+        -8.95,
+        1.37
+      ],
+      "wrap": false
+    },
+    {
+      "from": "islandia",
+      "to": "inglaterra",
+      "fromPoint": [
+        -8.14,
+        -20.01
+      ],
+      "toPoint": [
+        -6,
+        -17.73
+      ],
+      "wrap": false
+    },
+    {
+      "from": "islandia",
+      "to": "suecia",
+      "fromPoint": [
+        -8.14,
+        -20.01
+      ],
+      "toPoint": [
+        -3.29,
+        -18.84
+      ],
+      "wrap": false
+    },
+    {
+      "from": "inglaterra",
+      "to": "suecia",
+      "fromPoint": [
+        -5.1,
+        -17.36
+      ],
+      "toPoint": [
+        -3.22,
+        -18.13
+      ],
+      "wrap": false
+    },
+    {
+      "from": "alemanha",
+      "to": "moscou",
+      "fromPoint": [
+        -0.51,
+        -15.85
+      ],
+      "toPoint": [
+        0.92,
+        -16.27
+      ],
+      "wrap": false
+    },
+    {
+      "from": "polonia",
+      "to": "egito",
+      "fromPoint": [
+        2.83,
+        -9.04
+      ],
+      "toPoint": [
+        2.36,
+        -8.14
+      ],
+      "wrap": false
+    },
+    {
+      "from": "argelia",
+      "to": "sudao",
+      "fromPoint": [
+        0.19,
+        0.11
+      ],
+      "toPoint": [
+        2.74,
+        -0.33
+      ],
+      "wrap": false
+    },
+    {
+      "from": "sudao",
+      "to": "madagascar",
+      "fromPoint": [
+        8.73,
+        8.53
+      ],
+      "toPoint": [
+        9.94,
+        10.74
+      ],
+      "wrap": false
+    },
+    {
+      "from": "africasul",
+      "to": "madagascar",
+      "fromPoint": [
+        8.78,
+        10.19
+      ],
+      "toPoint": [
+        9.94,
+        10.74
+      ],
+      "wrap": false
+    },
+    {
+      "from": "omsk",
+      "to": "mongolia",
+      "fromPoint": [
+        20.42,
+        -14.45
+      ],
+      "toPoint": [
+        21,
+        -14.33
+      ],
+      "wrap": false
+    },
+    {
+      "from": "omsk",
+      "to": "china",
+      "fromPoint": [
+        20.42,
+        -14.45
+      ],
+      "toPoint": [
+        20.87,
+        -14.3
+      ],
+      "wrap": false
+    },
+    {
+      "from": "india",
+      "to": "sumatra",
+      "fromPoint": [
+        22.45,
+        1.87
+      ],
+      "toPoint": [
+        26.88,
+        2.49
+      ],
+      "wrap": false
+    },
+    {
+      "from": "china",
+      "to": "japao",
+      "fromPoint": [
+        34.11,
+        -6.96
+      ],
+      "toPoint": [
+        36.04,
+        -8.26
+      ],
+      "wrap": false
+    },
+    {
+      "from": "vietna",
+      "to": "borneu",
+      "fromPoint": [
+        29.9,
+        3.86
+      ],
+      "toPoint": [
+        31.46,
+        4.22
+      ],
+      "wrap": false
+    },
+    {
+      "from": "sumatra",
+      "to": "australia",
+      "fromPoint": [
+        34.67,
+        7.87
+      ],
+      "toPoint": [
+        36.58,
+        10.07
+      ],
+      "wrap": false
+    },
+    {
+      "from": "borneu",
+      "to": "novaguine",
+      "fromPoint": [
+        36.87,
+        3.94
+      ],
+      "toPoint": [
+        37.59,
+        4.04
+      ],
+      "wrap": false
+    },
+    {
+      "from": "borneu",
+      "to": "australia",
+      "fromPoint": [
+        35.78,
+        6.36
+      ],
+      "toPoint": [
+        36.92,
+        9.95
+      ],
+      "wrap": false
+    },
+    {
+      "from": "novaguine",
+      "to": "australia",
+      "fromPoint": [
+        42.45,
+        8.09
+      ],
+      "toPoint": [
+        42.22,
+        8.72
+      ],
+      "wrap": false
+    }
+  ],
+  "stats": {
+    "territoryCount": 42,
+    "totalVertices": 8966,
+    "estimatedTriangles": 71728,
+    "seaRouteCount": 23,
+    "landNeighborPairCount": 51
+  }
+}

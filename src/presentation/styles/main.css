@@ -1,0 +1,671 @@
+@import 'tailwindcss';
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+
+.war-map-label {
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+}
+
+@keyframes phaseBackdropFade {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.phase-backdrop-anim {
+  animation: phaseBackdropFade 1.75s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes phaseCardMotionBlur {
+  0% {
+    opacity: 0;
+    transform: translate3d(-72px, 0, 0) scaleX(1.16) scaleY(0.92);
+    filter: blur(14px);
+  }
+  16% {
+    opacity: 1;
+    transform: translate3d(8px, 0, 0) scaleX(0.98) scaleY(1.02);
+    filter: blur(2px);
+  }
+  24% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+  78% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(60px, 0, 0) scaleX(1.1) scaleY(0.94);
+    filter: blur(12px);
+  }
+}
+
+.phase-card-motion-blur {
+  animation: phaseCardMotionBlur 1.75s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, filter, opacity;
+}
+
+@keyframes phaseBarSweep {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.phase-bar-sweep {
+  transform-origin: left center;
+  animation: phaseBarSweep 1.6s linear forwards;
+}
+
+@keyframes modalMotionIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.94);
+    filter: blur(7px);
+  }
+  65% {
+    opacity: 1;
+    filter: blur(1px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+.modal-motion-in {
+  animation: modalMotionIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes diceImpact {
+  0% {
+    transform: translateY(-10px) rotate(-24deg) scale(0.55);
+    opacity: 0.35;
+    filter: blur(4px);
+  }
+  42% {
+    transform: translateY(2px) rotate(10deg) scale(1.2);
+    opacity: 1;
+    filter: blur(0.8px);
+  }
+  72% {
+    transform: translateY(-1px) rotate(-4deg) scale(0.96);
+    filter: blur(0px);
+  }
+  100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+    opacity: 1;
+    filter: blur(0px);
+  }
+}
+
+.dice-impact {
+  animation: diceImpact 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes cardsReadyGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(237, 210, 111, 0.45), 0 0 12px rgba(217, 119, 6, 0.35);
+    border-color: #edd26f;
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(237, 210, 111, 0.2), 0 0 24px rgba(245, 158, 11, 0.72);
+    border-color: #fef08a;
+  }
+}
+
+.cards-ready-glow {
+  animation: cardsReadyGlow 1.35s ease-in-out infinite;
+}
+
+.skew-tactical {
+  transform: skewX(-24deg);
+}
+
+.btn-tactical-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-tactical-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 80%
+  );
+  transform: translateX(-120%);
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.btn-tactical-sheen:hover:not(:disabled)::after {
+  transform: translateX(120%);
+}
+
+@keyframes cardBattleShake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  15% {
+    transform: translate3d(-4px, 1px, 0);
+  }
+  30% {
+    transform: translate3d(4px, -2px, 0);
+  }
+  45% {
+    transform: translate3d(-3px, 1px, 0);
+  }
+  65% {
+    transform: translate3d(3px, 0, 0);
+  }
+  85% {
+    transform: translate3d(-1px, -1px, 0);
+  }
+}
+
+.combat-card-shake {
+  animation: cardBattleShake 0.68s ease-out;
+}
+
+@keyframes battleShakeSvg {
+  0%,
+  100% {
+    transform: translate(0, 0);
+    filter: brightness(1);
+  }
+  10% {
+    transform: translate(-0.85px, 0.45px);
+    filter: brightness(1.45) drop-shadow(0 0 1.4px rgba(239, 68, 68, 0.95));
+  }
+  22% {
+    transform: translate(0.9px, -0.5px);
+    filter: brightness(1.25) drop-shadow(0 0 1.2px rgba(249, 115, 22, 0.9));
+  }
+  34% {
+    transform: translate(-0.7px, -0.35px);
+    filter: brightness(1.4) drop-shadow(0 0 1px rgba(239, 68, 68, 0.85));
+  }
+  48% {
+    transform: translate(0.65px, 0.4px);
+    filter: brightness(1.18);
+  }
+  62% {
+    transform: translate(-0.45px, 0.2px);
+    filter: brightness(1.3);
+  }
+  78% {
+    transform: translate(0.3px, -0.15px);
+    filter: brightness(1.1);
+  }
+}
+
+.territory-battle-shake {
+  animation: battleShakeSvg 1.05s ease-out;
+}
+
+@keyframes phaseGlowAttack {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.25), 0 0 10px rgba(220, 38, 38, 0.14);
+  }
+  50% {
+    box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.65), 0 0 18px rgba(220, 38, 38, 0.34);
+  }
+}
+
+.phase-attack-active {
+  animation: phaseGlowAttack 1.5s ease-in-out infinite;
+}
+
+@keyframes phasePulsePill {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.045);
+  }
+}
+
+.phase-pill-active {
+  animation: phasePulsePill 1.6s ease-in-out infinite;
+}
+
+/* ==========================================================================
+   Procedural Surface & Cardstock Textures (Boardgame + Military Steel)
+   ========================================================================== */
+
+.tex-warroom-bg {
+  background-color: #06101a;
+  background-image:
+    radial-gradient(circle at 50% 35%, rgba(22, 66, 98, 0.72) 0%, rgba(7, 19, 30, 0.85) 68%, rgba(4, 10, 18, 0.98) 100%),
+    repeating-linear-gradient(0deg, rgba(124, 192, 234, 0.045) 0 1px, transparent 1px 44px),
+    repeating-linear-gradient(90deg, rgba(124, 192, 234, 0.045) 0 1px, transparent 1px 44px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.06'/%3E%3C/svg%3E");
+}
+
+.tex-gunmetal {
+  background-color: #0e1722;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, transparent 18%, rgba(0, 0, 0, 0.24) 100%),
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.018) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+}
+
+.tex-wood-bar {
+  background-color: #1c130d;
+  background-image:
+    linear-gradient(180deg, rgba(237, 210, 111, 0.08) 0%, transparent 32%, rgba(0, 0, 0, 0.35) 100%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(120, 79, 44, 0.09) 0px,
+      rgba(120, 79, 44, 0.09) 2px,
+      rgba(36, 22, 12, 0.14) 2px,
+      rgba(36, 22, 12, 0.14) 9px
+    ),
+    repeating-linear-gradient(
+      2deg,
+      rgba(255, 210, 150, 0.025) 0px,
+      transparent 2px,
+      rgba(0, 0, 0, 0.14) 5px
+    );
+}
+
+/* Physical WAR territory playing card (linen parchment cardstock + stacked bevel) */
+.war-playing-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.9rem;
+  border: 2px solid #8a6c39;
+  background-color: #efe2c4;
+  background-image:
+    linear-gradient(155deg, rgba(255, 252, 240, 0.82) 0%, rgba(232, 212, 173, 0.58) 54%, rgba(205, 178, 128, 0.78) 100%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(110, 82, 42, 0.045) 0px,
+      rgba(110, 82, 42, 0.045) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.25) 0px,
+      rgba(255, 255, 255, 0.25) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='110' height='110'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.095'/%3E%3C/svg%3E");
+  box-shadow:
+    0 2px 0 #b99a62,
+    0 4px 0 #5b4322,
+    0 10px 22px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 0 18px rgba(120, 88, 38, 0.22);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.war-playing-card:hover {
+  transform: translateY(-6px) rotate(-0.8deg);
+  border-color: #c4a259;
+  box-shadow:
+    0 3px 0 #c9ab72,
+    0 6px 0 #5b4322,
+    0 16px 30px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.war-playing-card-selected {
+  transform: translateY(-10px) scale(1.035) !important;
+  border-color: #fef08a !important;
+  box-shadow:
+    0 0 0 3px rgba(237, 210, 111, 0.85),
+    0 4px 0 #b99a62,
+    0 18px 34px rgba(234, 179, 8, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+}
+
+/* Obsidian & gold-foil Wildcard card */
+@keyframes cardFoilSweep {
+  0% {
+    transform: translateX(-130%) rotate(18deg);
+  }
+  55%,
+  100% {
+    transform: translateX(160%) rotate(18deg);
+  }
+}
+
+.war-playing-card-wild {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.9rem;
+  border: 2px solid #edd26f;
+  background-color: #1a130a;
+  background-image:
+    radial-gradient(circle at 50% 38%, rgba(196, 162, 89, 0.26) 0%, rgba(28, 20, 11, 0.92) 68%, rgba(12, 9, 5, 1) 100%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(237, 210, 111, 0.045) 0px,
+      rgba(237, 210, 111, 0.045) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.09'/%3E%3C/svg%3E");
+  box-shadow:
+    0 2px 0 #8a6c39,
+    0 4px 0 #382810,
+    0 12px 26px rgba(0, 0, 0, 0.7),
+    inset 0 0 22px rgba(237, 210, 111, 0.16);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.war-playing-card-wild::after {
+  content: '';
+  position: absolute;
+  top: -30%;
+  left: -40%;
+  width: 55%;
+  height: 160%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(254, 240, 138, 0.22) 50%,
+    transparent 100%
+  );
+  animation: cardFoilSweep 3.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.war-playing-card-wild:hover {
+  transform: translateY(-6px) rotate(0.8deg);
+  box-shadow:
+    0 3px 0 #a37d3a,
+    0 6px 0 #382810,
+    0 18px 34px rgba(217, 119, 6, 0.35),
+    inset 0 0 28px rgba(237, 210, 111, 0.25);
+}
+
+/* Secret Objective parchment dossier & ornate card back */
+.war-mission-card {
+  position: relative;
+  border-radius: 0.9rem;
+  border: 2px solid #8a6c39;
+  background-color: #f3e8cf;
+  background-image:
+    linear-gradient(160deg, rgba(255, 251, 238, 0.85) 0%, rgba(226, 206, 164, 0.72) 100%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(95, 70, 35, 0.04) 0px,
+      rgba(95, 70, 35, 0.04) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.1'/%3E%3C/svg%3E");
+  box-shadow:
+    0 3px 0 #a88749,
+    0 6px 0 #4a3519,
+    0 14px 28px rgba(0, 0, 0, 0.55),
+    inset 0 0 24px rgba(120, 82, 32, 0.22);
+}
+
+.war-card-back {
+  position: relative;
+  border-radius: 0.9rem;
+  border: 2px solid #c4a259;
+  background-color: #0f1c2e;
+  background-image:
+    radial-gradient(circle at 50% 45%, rgba(30, 64, 102, 0.7) 0%, rgba(9, 18, 30, 0.96) 75%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(196, 162, 89, 0.1) 0px,
+      rgba(196, 162, 89, 0.1) 2px,
+      transparent 2px,
+      transparent 10px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(196, 162, 89, 0.1) 0px,
+      rgba(196, 162, 89, 0.1) 2px,
+      transparent 2px,
+      transparent 10px
+    );
+  box-shadow:
+    0 3px 0 #5b451f,
+    0 12px 26px rgba(0, 0, 0, 0.65),
+    inset 0 0 0 5px rgba(196, 162, 89, 0.25);
+}
+
+/* Tactile beveled resin dice */
+.war-die-atk {
+  background-image: linear-gradient(145deg, #ef4444 0%, #b91c1c 58%, #7f1d1d 100%);
+  border: 1.5px solid rgba(254, 202, 202, 0.75);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.45),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.45),
+    0 3px 8px rgba(127, 29, 29, 0.65);
+  color: #fff;
+}
+
+.war-die-def {
+  background-image: linear-gradient(145deg, #fef3c7 0%, #fbbf24 62%, #b45309 100%);
+  border: 1.5px solid rgba(255, 251, 235, 0.88);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.75),
+    inset 0 -2px 3px rgba(120, 53, 15, 0.4),
+    0 3px 8px rgba(120, 53, 15, 0.55);
+  color: #1c1917;
+}
+
+/* ==========================================================================
+   3D Combat Dice Tray & Tumbling Resin Cubes
+   ========================================================================== */
+
+.war-dice-tray {
+  border-radius: 0.85rem;
+  border: 2px solid rgba(196, 162, 89, 0.52);
+  background-color: #0d241c;
+  background-image:
+    radial-gradient(circle at 50% 42%, rgba(28, 72, 56, 0.85) 0%, rgba(11, 31, 24, 0.94) 68%, rgba(6, 16, 13, 1) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.09'/%3E%3C/svg%3E");
+  box-shadow:
+    inset 0 4px 16px rgba(0, 0, 0, 0.72),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+.die3d-stage {
+  position: relative;
+  width: 56px;
+  height: 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  perspective: 680px;
+}
+
+.die3d-cube {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.die3d-face {
+  position: absolute;
+  inset: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  backface-visibility: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.die3d-face-atk {
+  background-image: linear-gradient(145deg, #f87171 0%, #dc2626 42%, #991b1b 82%, #7f1d1d 100%);
+  border: 1.5px solid rgba(254, 202, 202, 0.78);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.42),
+    inset 0 -3px 5px rgba(69, 10, 10, 0.55);
+}
+
+.die3d-face-def {
+  background-image: linear-gradient(145deg, #fffbeb 0%, #fde68a 42%, #f59e0b 84%, #b45309 100%);
+  border: 1.5px solid rgba(255, 251, 235, 0.92);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.8),
+    inset 0 -3px 5px rgba(120, 53, 15, 0.42);
+}
+
+.die3d-pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+}
+
+.die3d-pip-atk {
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #fde8e8 70%, #fca5a5 100%);
+  box-shadow: inset 0 1px 1.5px rgba(127, 29, 29, 0.55), 0 0.5px 0 rgba(255, 255, 255, 0.4);
+}
+
+.die3d-pip-def {
+  background: radial-gradient(circle at 35% 35%, #44403c 0%, #1c1917 75%, #0c0a09 100%);
+  box-shadow: inset 0 1px 1.5px rgba(0, 0, 0, 0.7), 0 0.5px 0 rgba(255, 255, 255, 0.55);
+}
+
+.die3d-shadow {
+  position: absolute;
+  bottom: 2px;
+  width: 38px;
+  height: 8px;
+  border-radius: 9999px;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.58) 0%, transparent 72%);
+  pointer-events: none;
+}
+
+@keyframes die3dTossBounce {
+  0% {
+    transform: translateY(-22px) scale(0.92);
+  }
+  30% {
+    transform: translateY(3px) scale(1.03);
+  }
+  48% {
+    transform: translateY(-10px) scale(0.97);
+  }
+  70% {
+    transform: translateY(1px) scale(1.01);
+  }
+  84% {
+    transform: translateY(-3px) scale(0.99);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+.die3d-toss-bounce {
+  animation: die3dTossBounce 940ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes die3dShadowBounce {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.32;
+  }
+  30% {
+    transform: scale(1.08);
+    opacity: 0.72;
+  }
+  48% {
+    transform: scale(0.75);
+    opacity: 0.45;
+  }
+  70% {
+    transform: scale(1.02);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+}
+
+.die3d-shadow-bounce {
+  animation: die3dShadowBounce 940ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.die3d-outcome-win .die3d-face {
+  filter: drop-shadow(0 0 8px rgba(52, 211, 153, 0.9));
+  border-color: #6ee7b7 !important;
+}
+
+.die3d-outcome-lose .die3d-face {
+  opacity: 0.56;
+  filter: saturate(0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phase-backdrop-anim,
+  .phase-card-motion-blur,
+  .phase-bar-sweep,
+  .modal-motion-in,
+  .cards-ready-glow,
+  .dice-impact,
+  .combat-card-shake,
+  .territory-battle-shake,
+  .phase-attack-active,
+  .phase-pill-active,
+  .die3d-toss-bounce,
+  .die3d-shadow-bounce {
+    animation: none !important;
+  }
+  .btn-tactical-sheen::after,
+  .war-playing-card-wild::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

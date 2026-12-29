@@ -1,0 +1,5 @@
+Leia e siga AGENTS.md (raiz) e a ordem de leitura de docs/README.md antes de qualquer alteração.
+Regras do jogo: docs/01-regras-de-negocio.md (IDs RN-xx) — não invente regras.
+Arquitetura: docs/03-arquitetura.md — domínio puro, comandos validados no autoritativo.
+Padrões: docs/04-padroes-de-codigo.md.
+

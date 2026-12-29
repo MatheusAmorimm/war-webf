@@ -1,0 +1,484 @@
+import { CLASSIC_BOARD } from '@/domain/board/classic-board';
+import type { ContinentId, TerritoryId } from '@/domain/board/types';
+import type {
+  MapEffect,
+  MapRendererPort,
+  MapViewModel,
+  TerritoryPointerKind,
+  Unsubscribe,
+} from '@/application/ports/map-renderer-port';
+import { loadBoardGeoAssets } from '@/presentation/map/geo-loader';
+import type { BoardGeoData, BoardMetaData, MultiPolygon2D } from '@/presentation/map/geo-types';
+import { ARMY_PALETTE, TABLE_THEME } from '@/presentation/map/palette';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function multiPolygonToPath(mp: MultiPolygon2D): string {
+  const parts: string[] = [];
+  for (const poly of mp) {
+    for (const ring of poly) {
+      if (ring.length < 3) continue;
+      ring.forEach(([x, z], idx) => {
+        parts.push(`${idx === 0 ? 'M' : 'L'}${x},${z}`);
+      });
+      parts.push('Z');
+    }
+  }
+  return parts.join(' ');
+}
+
+// 2D SVG fallback using the exact same Natural Earth board.geo.json + pan/zoom (fixes BUG-07).
+export class Map2DRenderer implements MapRendererPort {
+  private container: HTMLElement | null = null;
+  private svg: SVGSVGElement | null = null;
+  private panGroup: SVGGElement | null = null;
+  private geo: BoardGeoData | null = null;
+  private meta: BoardMetaData | null = null;
+
+  private readonly pathById = new Map<TerritoryId, SVGPathElement>();
+  private readonly overlayById = new Map<TerritoryId, SVGPathElement>();
+  private readonly labelElById = new Map<TerritoryId, SVGTextElement>();
+  private readonly badgeBgById = new Map<TerritoryId, SVGCircleElement>();
+  private readonly badgeTxtById = new Map<TerritoryId, SVGTextElement>();
+  private oceanRect: SVGRectElement | null = null;
+  private readonly pointerListeners = new Set<
+    (event: {
+      readonly id: TerritoryId;
+      readonly kind: TerritoryPointerKind;
+      readonly shiftKey?: boolean;
+    }) => void
+  >();
+
+  private scale = 1;
+  private tx = 0;
+  private ty = 0;
+  private dragging = false;
+  private dragStart: { x: number; y: number; tx: number; ty: number } | null = null;
+
+  async mount(container: HTMLElement): Promise<void> {
+    this.container = container;
+    const { geo, meta } = await loadBoardGeoAssets();
+    this.geo = geo;
+    this.meta = meta;
+
+    const padX = 5;
+    const padZ = 4;
+    const vbX = geo.bounds.minX - padX;
+    const vbY = geo.bounds.minZ - padZ;
+    const vbW = geo.bounds.width + padX * 2;
+    const vbH = geo.bounds.height + padZ * 2;
+
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', `${vbX} ${vbY} ${vbW} ${vbH}`);
+    svg.style.width = '100%';
+    svg.style.height = '100%';
+    svg.style.display = 'block';
+    svg.style.background = `radial-gradient(circle at 50% 42%, #1a6d96 0%, ${TABLE_THEME.oceanMid} 52%, ${TABLE_THEME.oceanDeep} 100%)`;
+    svg.style.border = `3px solid ${TABLE_THEME.brassDim}`;
+    svg.style.borderRadius = '12px';
+    svg.style.touchAction = 'none';
+    this.svg = svg;
+
+    // Procedural SVG definitions: nautical ocean grid, linen weave overlay, and tactile continent drop shadow.
+    const defs = document.createElementNS(SVG_NS, 'defs');
+
+    const oceanPattern = document.createElementNS(SVG_NS, 'pattern');
+    oceanPattern.setAttribute('id', 'war-2d-ocean-grid');
+    oceanPattern.setAttribute('width', '8');
+    oceanPattern.setAttribute('height', '8');
+    oceanPattern.setAttribute('patternUnits', 'userSpaceOnUse');
+    const gridPath = document.createElementNS(SVG_NS, 'path');
+    gridPath.setAttribute('d', 'M 8 0 L 0 0 0 8');
+    gridPath.setAttribute('fill', 'none');
+    gridPath.setAttribute('stroke', '#3b7396');
+    gridPath.setAttribute('stroke-width', '0.16');
+    gridPath.setAttribute('stroke-opacity', '0.28');
+    const gridDot = document.createElementNS(SVG_NS, 'circle');
+    gridDot.setAttribute('cx', '0');
+    gridDot.setAttribute('cy', '0');
+    gridDot.setAttribute('r', '0.22');
+    gridDot.setAttribute('fill', '#7cd0f5');
+    gridDot.setAttribute('fill-opacity', '0.28');
+    const wavePath = document.createElementNS(SVG_NS, 'path');
+    wavePath.setAttribute('d', 'M 0 4 Q 2 2.8 4 4 T 8 4');
+    wavePath.setAttribute('fill', 'none');
+    wavePath.setAttribute('stroke', '#7dd3fc');
+    wavePath.setAttribute('stroke-width', '0.18');
+    wavePath.setAttribute('stroke-opacity', '0.18');
+    oceanPattern.append(gridPath, gridDot, wavePath);
+
+    const linenPattern = document.createElementNS(SVG_NS, 'pattern');
+    linenPattern.setAttribute('id', 'war-2d-linen-overlay');
+    linenPattern.setAttribute('width', '2.2');
+    linenPattern.setAttribute('height', '2.2');
+    linenPattern.setAttribute('patternUnits', 'userSpaceOnUse');
+    linenPattern.setAttribute('patternTransform', 'rotate(45)');
+    const l1 = document.createElementNS(SVG_NS, 'line');
+    l1.setAttribute('x1', '0');
+    l1.setAttribute('y1', '0');
+    l1.setAttribute('x2', '0');
+    l1.setAttribute('y2', '2.2');
+    l1.setAttribute('stroke', '#000000');
+    l1.setAttribute('stroke-width', '0.35');
+    l1.setAttribute('stroke-opacity', '0.14');
+    const l2 = document.createElementNS(SVG_NS, 'line');
+    l2.setAttribute('x1', '0');
+    l2.setAttribute('y1', '0');
+    l2.setAttribute('x2', '2.2');
+    l2.setAttribute('y2', '0');
+    l2.setAttribute('stroke', '#ffffff');
+    l2.setAttribute('stroke-width', '0.3');
+    l2.setAttribute('stroke-opacity', '0.12');
+    linenPattern.append(l1, l2);
+
+    const landShadow = document.createElementNS(SVG_NS, 'filter');
+    landShadow.setAttribute('id', 'war-2d-land-shadow');
+    landShadow.setAttribute('x', '-10%');
+    landShadow.setAttribute('y', '-10%');
+    landShadow.setAttribute('width', '120%');
+    landShadow.setAttribute('height', '120%');
+    const drop = document.createElementNS(SVG_NS, 'feDropShadow');
+    drop.setAttribute('dx', '0');
+    drop.setAttribute('dy', '0.65');
+    drop.setAttribute('stdDeviation', '0.55');
+    drop.setAttribute('flood-color', '#03080e');
+    drop.setAttribute('flood-opacity', '0.72');
+    landShadow.appendChild(drop);
+
+    const focusBlur = document.createElementNS(SVG_NS, 'filter');
+    focusBlur.setAttribute('id', 'war-2d-focus-blur');
+    focusBlur.setAttribute('x', '-10%');
+    focusBlur.setAttribute('y', '-10%');
+    focusBlur.setAttribute('width', '120%');
+    focusBlur.setAttribute('height', '120%');
+    const blurNode = document.createElementNS(SVG_NS, 'feGaussianBlur');
+    blurNode.setAttribute('stdDeviation', '0.58');
+    focusBlur.appendChild(blurNode);
+
+    defs.append(oceanPattern, linenPattern, landShadow, focusBlur);
+    svg.appendChild(defs);
+
+    const panGroup = document.createElementNS(SVG_NS, 'g');
+    this.panGroup = panGroup;
+    svg.appendChild(panGroup);
+
+    const oceanRect = document.createElementNS(SVG_NS, 'rect');
+    oceanRect.setAttribute('x', String(vbX));
+    oceanRect.setAttribute('y', String(vbY));
+    oceanRect.setAttribute('width', String(vbW));
+    oceanRect.setAttribute('height', String(vbH));
+    oceanRect.setAttribute('fill', 'url(#war-2d-ocean-grid)');
+    oceanRect.setAttribute('pointer-events', 'none');
+    this.oceanRect = oceanRect;
+    panGroup.appendChild(oceanRect);
+
+    // Territories wrapped in a tactile drop-shadow group
+    const landGroup = document.createElementNS(SVG_NS, 'g');
+    landGroup.setAttribute('filter', 'url(#war-2d-land-shadow)');
+    panGroup.appendChild(landGroup);
+
+    const linenOverlayGroup = document.createElementNS(SVG_NS, 'g');
+    linenOverlayGroup.setAttribute('pointer-events', 'none');
+    panGroup.appendChild(linenOverlayGroup);
+
+    for (const territory of CLASSIC_BOARD.territories) {
+      const d = multiPolygonToPath(geo.territories[territory.id]);
+      const path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute('d', d);
+      path.setAttribute('fill', '#475569');
+      path.setAttribute('stroke', '#0b0f14');
+      path.setAttribute('stroke-width', '0.22');
+      path.setAttribute('stroke-linejoin', 'round');
+      path.style.cursor = 'pointer';
+      path.style.transition = 'fill 140ms ease, stroke 140ms ease, filter 120ms ease';
+
+      path.addEventListener('click', (e) => this.emitPointer(territory.id, 'click', e.shiftKey));
+      path.addEventListener('mouseenter', () => this.emitPointer(territory.id, 'hover'));
+      path.addEventListener('mouseleave', () => this.emitPointer(territory.id, 'leave'));
+
+      landGroup.appendChild(path);
+      this.pathById.set(territory.id, path);
+
+      const overlay = document.createElementNS(SVG_NS, 'path');
+      overlay.setAttribute('d', d);
+      overlay.setAttribute('fill', 'url(#war-2d-linen-overlay)');
+      overlay.setAttribute('opacity', '0.45');
+      linenOverlayGroup.appendChild(overlay);
+      this.overlayById.set(territory.id, overlay);
+    }
+
+    // Badges & names at polylabel anchors
+    for (const territory of CLASSIC_BOARD.territories) {
+      const [ax, az] = meta.territories[territory.id].anchor;
+
+      const label = document.createElementNS(SVG_NS, 'text');
+      label.setAttribute('x', String(ax));
+      label.setAttribute('y', String(az - 1.45));
+      label.setAttribute('text-anchor', 'middle');
+      label.setAttribute('fill', '#f1f5f9');
+      label.setAttribute('font-size', '1.35');
+      label.setAttribute('font-weight', '700');
+      label.setAttribute('pointer-events', 'none');
+      label.textContent = territory.name;
+      panGroup.appendChild(label);
+      this.labelElById.set(territory.id, label);
+
+      const circle = document.createElementNS(SVG_NS, 'circle');
+      circle.setAttribute('cx', String(ax));
+      circle.setAttribute('cy', String(az + 0.1));
+      circle.setAttribute('r', '1.15');
+      circle.setAttribute('stroke', '#ffffff');
+      circle.setAttribute('stroke-width', '0.18');
+      circle.setAttribute('pointer-events', 'none');
+      panGroup.appendChild(circle);
+      this.badgeBgById.set(territory.id, circle);
+
+      const count = document.createElementNS(SVG_NS, 'text');
+      count.setAttribute('x', String(ax));
+      count.setAttribute('y', String(az + 0.58));
+      count.setAttribute('text-anchor', 'middle');
+      count.setAttribute('font-size', '1.35');
+      count.setAttribute('font-weight', '800');
+      count.setAttribute('pointer-events', 'none');
+      count.textContent = '1';
+      panGroup.appendChild(count);
+      this.badgeTxtById.set(territory.id, count);
+    }
+
+    // Pan & wheel zoom
+    svg.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      this.scale = Math.max(0.85, Math.min(4.0, this.scale * factor));
+      this.applyTransform();
+    });
+    svg.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      this.dragging = true;
+      this.dragStart = { x: e.clientX, y: e.clientY, tx: this.tx, ty: this.ty };
+    });
+    window.addEventListener('pointermove', this.onWindowMove);
+    window.addEventListener('pointerup', this.onWindowUp);
+
+    container.innerHTML = '';
+    container.appendChild(svg);
+  }
+
+  private readonly onWindowMove = (e: PointerEvent) => {
+    if (!this.dragging || !this.dragStart || !this.svg || !this.geo) return;
+    const rect = this.svg.getBoundingClientRect();
+    const unitsPerPxX = (this.geo.bounds.width + 10) / Math.max(1, rect.width) / this.scale;
+    const unitsPerPxY = (this.geo.bounds.height + 8) / Math.max(1, rect.height) / this.scale;
+    this.tx = this.dragStart.tx + (e.clientX - this.dragStart.x) * unitsPerPxX;
+    this.ty = this.dragStart.ty + (e.clientY - this.dragStart.y) * unitsPerPxY;
+    this.applyTransform();
+  };
+
+  private readonly onWindowUp = () => {
+    this.dragging = false;
+    this.dragStart = null;
+  };
+
+  private applyTransform(): void {
+    if (!this.panGroup) return;
+    this.panGroup.setAttribute(
+      'transform',
+      `scale(${this.scale}) translate(${this.tx} ${this.ty})`
+    );
+  }
+
+  update(view: MapViewModel): void {
+    const focusedContinent: ContinentId | null = view.focusedContinentId ?? null;
+    if (this.oceanRect) {
+      if (focusedContinent) {
+        this.oceanRect.setAttribute('filter', 'url(#war-2d-focus-blur)');
+        this.oceanRect.setAttribute('opacity', '0.42');
+      } else {
+        this.oceanRect.removeAttribute('filter');
+        this.oceanRect.setAttribute('opacity', '1');
+      }
+    }
+
+    for (const territory of CLASSIC_BOARD.territories) {
+      const visual = view.territories[territory.id];
+      const palette = ARMY_PALETTE[visual.ownerColor];
+      const path = this.pathById.get(territory.id);
+      const overlay = this.overlayById.get(territory.id);
+      const label = this.labelElById.get(territory.id);
+      const bg = this.badgeBgById.get(territory.id);
+      const txt = this.badgeTxtById.get(territory.id);
+      if (!path || !bg || !txt) continue;
+
+      const isBlurred = focusedContinent !== null && territory.continent !== focusedContinent;
+      const isSpotlight = focusedContinent !== null && territory.continent === focusedContinent;
+
+      path.setAttribute('fill', palette.fill);
+      path.setAttribute('stroke', '#0b0f14');
+      path.setAttribute('stroke-width', visual.highlight === 'selected' || isSpotlight ? '0.3' : '0.22');
+      path.setAttribute('stroke-linejoin', 'round');
+
+      if (isBlurred) {
+        path.setAttribute('filter', 'url(#war-2d-focus-blur)');
+        path.setAttribute('opacity', '0.32');
+        path.style.filter = '';
+        overlay?.setAttribute('filter', 'url(#war-2d-focus-blur)');
+        overlay?.setAttribute('opacity', '0.12');
+        label?.setAttribute('filter', 'url(#war-2d-focus-blur)');
+        label?.setAttribute('opacity', '0.28');
+        bg.setAttribute('filter', 'url(#war-2d-focus-blur)');
+        bg.setAttribute('opacity', '0.28');
+        txt.setAttribute('filter', 'url(#war-2d-focus-blur)');
+        txt.setAttribute('opacity', '0.28');
+      } else {
+        path.removeAttribute('filter');
+        path.setAttribute('opacity', visual.dimmed && !isSpotlight ? '0.62' : '1');
+        path.style.filter = isSpotlight
+          ? 'brightness(1.16)'
+          : visual.highlight === 'selected'
+            ? 'brightness(1.22)'
+            : visual.highlight === 'attackTarget' || visual.highlight === 'fortifyTarget'
+              ? 'brightness(1.16)'
+              : '';
+        overlay?.removeAttribute('filter');
+        overlay?.setAttribute('opacity', '0.45');
+        label?.removeAttribute('filter');
+        label?.setAttribute('opacity', '1');
+        bg.removeAttribute('filter');
+        bg.setAttribute('opacity', '1');
+        txt.removeAttribute('filter');
+        txt.setAttribute('opacity', '1');
+      }
+
+      bg.setAttribute('fill', palette.fill);
+      bg.setAttribute('r', view.colorblindMode ? '1.65' : '1.15');
+      txt.setAttribute('fill', palette.text);
+      txt.setAttribute('font-size', view.colorblindMode ? '1.1' : '1.35');
+      txt.textContent = view.colorblindMode
+        ? `${palette.symbol}${visual.armies}`
+        : String(visual.armies);
+    }
+  }
+
+  onTerritoryPointer(
+    callback: (event: {
+      readonly id: TerritoryId;
+      readonly kind: TerritoryPointerKind;
+      readonly shiftKey?: boolean;
+    }) => void
+  ): Unsubscribe {
+    this.pointerListeners.add(callback);
+    return () => this.pointerListeners.delete(callback);
+  }
+
+  playEffect(effect: MapEffect): void {
+    if (!this.panGroup || !this.meta) return;
+    if (effect.type === 'attack') {
+      const triggerShake = (id: TerritoryId, durationMs: number) => {
+        const path = this.pathById.get(id);
+        if (!path) return;
+        path.classList.remove('territory-battle-shake');
+        // Force reflow so rapid consecutive attacks replay the shake cleanly.
+        void path.getBoundingClientRect();
+        path.classList.add('territory-battle-shake');
+        window.setTimeout(() => path.classList.remove('territory-battle-shake'), durationMs);
+      };
+
+      const [fx, fz] = this.meta.territories[effect.from].anchor;
+      const [tx, tz] = this.meta.territories[effect.to].anchor;
+      const group = this.panGroup;
+
+      triggerShake(effect.from, 650);
+
+      const shell = document.createElementNS(SVG_NS, 'circle');
+      shell.setAttribute('cx', String(fx));
+      shell.setAttribute('cy', String(fz));
+      shell.setAttribute('r', '0.9');
+      shell.setAttribute('fill', '#fde047');
+      shell.setAttribute('stroke', '#ef4444');
+      shell.setAttribute('stroke-width', '0.38');
+      shell.setAttribute('pointer-events', 'none');
+      group.appendChild(shell);
+
+      const travelMs = 540;
+      const startedAt = performance.now();
+      const step = (now: number) => {
+        const t = Math.min(1, (now - startedAt) / travelMs);
+        const arcLift = Math.sin(t * Math.PI) * 3.2;
+        shell.setAttribute('cx', String(fx + (tx - fx) * t));
+        shell.setAttribute('cy', String(fz + (tz - fz) * t - arcLift));
+        if (t < 1) {
+          requestAnimationFrame(step);
+          return;
+        }
+        shell.remove();
+        triggerShake(effect.to, 1080);
+
+        const impactOuter = document.createElementNS(SVG_NS, 'circle');
+        impactOuter.setAttribute('cx', String(tx));
+        impactOuter.setAttribute('cy', String(tz));
+        impactOuter.setAttribute('r', '1.4');
+        impactOuter.setAttribute('fill', 'rgba(239, 68, 68, 0.28)');
+        impactOuter.setAttribute('stroke', '#f97316');
+        impactOuter.setAttribute('stroke-width', '0.5');
+        impactOuter.setAttribute('pointer-events', 'none');
+        group.appendChild(impactOuter);
+
+        const impactStart = performance.now();
+        const blastMs = 760;
+        const expand = (tNow: number) => {
+          const bt = Math.min(1, (tNow - impactStart) / blastMs);
+          impactOuter.setAttribute('r', String(1.2 + bt * 4.2));
+          impactOuter.setAttribute('opacity', String(1 - bt));
+          if (bt < 1) {
+            requestAnimationFrame(expand);
+          } else {
+            impactOuter.remove();
+          }
+        };
+        requestAnimationFrame(expand);
+      };
+      requestAnimationFrame(step);
+      return;
+    }
+
+    if (effect.type === 'conquest' || effect.type === 'reinforce') {
+      const [ax, az] = this.meta.territories[effect.territoryId].anchor;
+      const pulse = document.createElementNS(SVG_NS, 'circle');
+      pulse.setAttribute('cx', String(ax));
+      pulse.setAttribute('cy', String(az));
+      pulse.setAttribute('r', '1.4');
+      pulse.setAttribute('fill', 'none');
+      pulse.setAttribute('stroke', effect.type === 'conquest' ? ARMY_PALETTE[effect.color].emblem : TABLE_THEME.brass);
+      pulse.setAttribute('stroke-width', '0.45');
+      this.panGroup.appendChild(pulse);
+      window.setTimeout(() => pulse.remove(), 420);
+    }
+  }
+
+  resetCamera(): void {
+    this.scale = 1;
+    this.tx = 0;
+    this.ty = 0;
+    this.applyTransform();
+  }
+
+  dispose(): void {
+    window.removeEventListener('pointermove', this.onWindowMove);
+    window.removeEventListener('pointerup', this.onWindowUp);
+    this.pathById.clear();
+    this.overlayById.clear();
+    this.labelElById.clear();
+    this.badgeBgById.clear();
+    this.badgeTxtById.clear();
+    this.oceanRect = null;
+    this.pointerListeners.clear();
+    if (this.container) this.container.innerHTML = '';
+  }
+
+  private emitPointer(id: TerritoryId, kind: TerritoryPointerKind, shiftKey = false): void {
+    for (const listener of this.pointerListeners) {
+      listener(shiftKey ? { id, kind, shiftKey } : { id, kind });
+    }
+  }
+}
+
