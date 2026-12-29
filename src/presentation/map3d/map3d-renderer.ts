@@ -70,6 +70,7 @@ export class Map3DRenderer implements MapRendererPort {
   private effectsGroup: THREE.Group | null = null;
   private readonly oceanBgColor = new THREE.Color('#082a45');
   private updateOcean: ((elapsedSec: number, cameraPos: THREE.Vector3) => void) | null = null;
+  private setOceanQuality: ((quality: GraphicsQuality) => void) | null = null;
   private updateAmbientVehicles: ((elapsedSec: number) => void) | null = null;
   private updateAmbientParticles: ((elapsedSec: number) => void) | null = null;
   private ambientParticlesGroup: THREE.Group | null = null;
@@ -81,7 +82,11 @@ export class Map3DRenderer implements MapRendererPort {
   private labelsDirty = true;
   private pendingPointerMove: PointerEvent | null = null;
   private isDraggingCamera = false;
+  private readonly prevCamPos = new THREE.Vector3();
+  private readonly prevTargetPos = new THREE.Vector3();
   private readonly upAxis = new THREE.Vector3(0, 1, 0);
+  private cameraBlurInitialized = false;
+  private cameraMotionBlur = 0;
 
   private readonly disposables: Array<{ dispose(): void }> = [];
   private readonly pointerListeners = new Set<
@@ -151,7 +156,7 @@ export class Map3DRenderer implements MapRendererPort {
       powerPreference: 'high-performance',
     });
     const isEco = this.graphicsQuality === 'performance';
-    renderer.setPixelRatio(isEco ? 1 : Math.min(window.devicePixelRatio, 1.5));
+    renderer.setPixelRatio(isEco ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isEco;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -221,6 +226,8 @@ export class Map3DRenderer implements MapRendererPort {
     scene.add(decor.group);
     this.decorGroup = decor.group;
     this.updateOcean = decor.updateOcean;
+    this.setOceanQuality = decor.setQuality;
+    this.setOceanQuality(this.graphicsQuality);
     this.updateAmbientVehicles = ambientVehicles.update;
     this.updateAmbientParticles = ambientParticles.update;
     this.oceanStartAt = performance.now();
@@ -251,6 +258,8 @@ export class Map3DRenderer implements MapRendererPort {
     this.effectsGroup = effectsGroup;
     this.particleBursts = new ParticleBurstSystem(effectsGroup);
     this.labelsDirty = true;
+    this.cameraBlurInitialized = false;
+    this.cameraMotionBlur = 0;
 
     // Static shadow map baked once after scene creation.
     renderer.shadowMap.needsUpdate = true;
@@ -486,13 +495,19 @@ export class Map3DRenderer implements MapRendererPort {
   setGraphicsQuality(quality: GraphicsQuality): void {
     this.graphicsQuality = quality;
     const isEco = quality === 'performance';
+    this.setOceanQuality?.(quality);
     if (this.ambientParticlesGroup) {
       this.ambientParticlesGroup.visible = !isEco;
     }
     if (this.renderer) {
-      this.renderer.setPixelRatio(isEco ? 1 : Math.min(window.devicePixelRatio, 1.5));
+      this.renderer.setPixelRatio(isEco ? 1 : Math.min(window.devicePixelRatio, 2));
       this.renderer.shadowMap.enabled = !isEco;
-      if (!isEco) {
+      if (isEco) {
+        this.cameraMotionBlur = 0;
+        if (this.renderer.domElement.style.filter) {
+          this.renderer.domElement.style.filter = '';
+        }
+      } else {
         this.renderer.shadowMap.needsUpdate = true;
       }
       if (this.container) {
@@ -531,6 +546,7 @@ export class Map3DRenderer implements MapRendererPort {
     }
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.updateOcean = null;
+    this.setOceanQuality = null;
     this.updateAmbientVehicles = null;
     this.updateAmbientParticles = null;
     this.ambientParticlesGroup = null;
@@ -799,6 +815,38 @@ export class Map3DRenderer implements MapRendererPort {
       needsMoreFrames = true;
     }
 
+    // Smooth camera velocity motion blur in Quality mode (disabled in Performance/spotlight/reduced-motion).
+    const focusedNow: ContinentId | null = this.lastView?.focusedContinentId ?? null;
+    if (this.controls) {
+      if (!this.cameraBlurInitialized) {
+        this.prevCamPos.copy(this.camera.position);
+        this.prevTargetPos.copy(this.controls.target);
+        this.cameraBlurInitialized = true;
+      }
+      const speed =
+        this.camera.position.distanceTo(this.prevCamPos) +
+        this.controls.target.distanceTo(this.prevTargetPos);
+      this.prevCamPos.copy(this.camera.position);
+      this.prevTargetPos.copy(this.controls.target);
+
+      const targetBlur =
+        isEco || this.reducedMotion || focusedNow !== null
+          ? 0
+          : Math.min(1.35, Math.max(0, (speed - 0.55) * 0.24));
+      this.cameraMotionBlur +=
+        (targetBlur - this.cameraMotionBlur) * (targetBlur > this.cameraMotionBlur ? 0.35 : 0.2);
+
+      if (this.cameraMotionBlur > 0.06) {
+        this.renderer.domElement.style.filter = `blur(${this.cameraMotionBlur.toFixed(2)}px) saturate(1.04)`;
+        needsMoreFrames = true;
+      } else {
+        this.cameraMotionBlur = 0;
+        if (this.renderer.domElement.style.filter) {
+          this.renderer.domElement.style.filter = '';
+        }
+      }
+    }
+
     if (this.territoryLayer && this.lastView) {
       let liftChanged = false;
       for (const territory of CLASSIC_BOARD.territories) {
@@ -957,7 +1005,7 @@ export class Map3DRenderer implements MapRendererPort {
           if (!this.disposed && this.graphicsQuality === 'quality' && !document.hidden) {
             this.requestRender();
           }
-        }, 50);
+        }, 33);
       }
     }
   }

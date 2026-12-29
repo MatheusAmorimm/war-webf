@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GraphicsQuality } from '@/application/ports/map-renderer-port';
 import type { BoardGeoData } from '@/presentation/map/geo-types';
 import { TABLE_THEME } from '@/presentation/map/palette';
 import {
@@ -11,6 +12,7 @@ export interface TableDecor {
   readonly group: THREE.Group;
   readonly disposables: Array<{ dispose(): void }>;
   readonly updateOcean: (elapsedSec: number, cameraPos: THREE.Vector3) => void;
+  readonly setQuality: (quality: GraphicsQuality) => void;
 }
 
 // Bakes a lightweight coastal bathymetry mask once at mount:
@@ -107,26 +109,12 @@ function buildCoastalBathymetryTexture(
   const sImg = sCtx.getImageData(0, 0, width, height).data;
   const shImg = shCtx.getImageData(0, 0, width, height).data;
   const shdImg = shdCtx.getImageData(0, 0, width, height).data;
-  // Pre-bake directional continent cast shadow into channel B once at mount (cuts 2 texture fetches/px in shader).
-  const shiftX = Math.round(0.015 * 0.85 * width);
-  const shiftY = Math.round(0.024 * 0.85 * height);
   const outImg = oCtx.createImageData(width, height);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const idx = (y * width + x) * 4;
-      const sx = Math.min(width - 1, Math.max(0, x + shiftX));
-      const sy = Math.min(height - 1, Math.max(0, y + shiftY));
-      const sIdx = (sy * width + sx) * 4;
-      const land = (shdImg[idx] ?? 0) / 255;
-      const shiftedLand = (shdImg[sIdx] ?? 0) / 255;
-      const overWater = Math.max(0, 1 - Math.max(0, (land - 0.45) / 0.4));
-      const castShadow = Math.min(255, Math.max(0, Math.round(shiftedLand * overWater * 255)));
-
-      outImg.data[idx] = sImg[idx] ?? 0; // R = shelf depth
-      outImg.data[idx + 1] = shImg[idx] ?? 0; // G = tight shoreline
-      outImg.data[idx + 2] = castShadow; // B = pre-baked cast continent shadow
-      outImg.data[idx + 3] = 255;
-    }
+  for (let i = 0; i < outImg.data.length; i += 4) {
+    outImg.data[i] = sImg[i] ?? 0; // R = shelf depth
+    outImg.data[i + 1] = shImg[i] ?? 0; // G = tight shoreline
+    outImg.data[i + 2] = shdImg[i] ?? 0; // B = sharp land mask for crisp continent shadows
+    outImg.data[i + 3] = 255;
   }
   oCtx.putImageData(outImg, 0, 0);
 
@@ -159,10 +147,11 @@ export function buildWarTableDecor(
   disposables.push(coastMap, fallbackWaterTex);
 
   // Subdivided ocean surface for smooth animated wave swells (strictly above wooden base y=-0.46 and below territories).
-  const oceanGeo = new THREE.PlaneGeometry(tableW, tableH, 56, 32);
+  const oceanGeo = new THREE.PlaneGeometry(tableW, tableH, 110, 64);
   oceanGeo.rotateX(-Math.PI / 2);
   const oceanUniforms = {
     uTime: { value: 0 },
+    uHighQuality: { value: 1.0 },
     uSunDir: { value: new THREE.Vector3(0.45, 0.78, 0.42).normalize() },
     uCameraPos: { value: new THREE.Vector3(0, 74, 58) },
     uCoastMap: { value: coastMap },
@@ -255,6 +244,7 @@ export function buildWarTableDecor(
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform float uHighQuality;
       uniform vec3 uSunDir;
       uniform vec3 uCameraPos;
       uniform sampler2D uCoastMap;
@@ -278,13 +268,12 @@ export function buildWarTableDecor(
         vec2 xz = vWorldPos.xz;
         vec2 uv = xz / uHalfSize;
 
-        // Sample pre-baked coastal bathymetry & shadow mask in ONE fetch (R=shelf, G=shore, B=shadow).
+        // Sample coastal bathymetry & land silhouette mask (R=shelf, G=shore, B=land).
         vec3 coast = texture2D(uCoastMap, clamp(vTableUv, 0.0, 1.0)).rgb;
         float shelf = smoothstep(0.04, 0.65, coast.r);
         float shore = smoothstep(0.08, 0.72, coast.g);
-        float continentShadow = coast.b;
 
-        // Dual rotated, cross-scrolling ocean water texture layers (only 2 fetches total!).
+        // Dual rotated, cross-scrolling ocean water texture layers to eliminate repetition.
         vec2 uvA = xz * 0.052 + vec2(uTime * 0.011, uTime * 0.006);
         mat2 rotB = mat2(0.9205, -0.3907, 0.3907, 0.9205); // ~23° rotation
         vec2 uvB = (rotB * xz) * 0.037 + vec2(-uTime * 0.008, uTime * 0.0095) + vec2(0.37, 0.61);
@@ -293,21 +282,36 @@ export function buildWarTableDecor(
         vec3 texB = texture2D(uWaterTex, uvB).rgb;
         vec3 waterTex = mix(texA, texB, 0.44);
 
-        // Compute micro-normal cheaply using screen-space derivatives (dFdx/dFdy) — zero extra texture fetches!
         float lA = lum(texA);
         float lB = lum(texB);
-        float hMicro = lA * 0.62 + lB * 0.38;
-        float dHx = dFdx(hMicro);
-        float dHy = dFdy(hMicro);
-        vec3 dPdx = dFdx(vWorldPos);
-        vec3 dPdy = dFdy(vWorldPos);
-        vec3 r1 = cross(dPdy, vWaveNormal);
-        vec3 r2 = cross(vWaveNormal, dPdx);
-        float det = dot(dPdx, r1);
-        vec3 surfGrad = sign(det) * (dHx * r1 + dHy * r2);
-        vec3 N = abs(det) > 1e-5
-          ? normalize(abs(det) * vWaveNormal - surfGrad * 1.1)
-          : vWaveNormal;
+        float overWater = 1.0 - smoothstep(0.45, 0.85, coast.b);
+        vec2 sunStep = vec2(uSunDir.x, uSunDir.z) * vec2(0.015, 0.024);
+
+        vec3 N;
+        float continentShadow;
+        if (uHighQuality > 0.5) {
+          // High-fidelity Quality path (exact d88fefd look): 6-tap luminance-gradient bump normals + 2-tap soft continent penumbra.
+          float shNear = texture2D(uCoastMap, clamp(vTableUv + sunStep * 0.6, 0.0, 1.0)).b;
+          float shFar = texture2D(uCoastMap, clamp(vTableUv + sunStep * 1.15, 0.0, 1.0)).b;
+          continentShadow = clamp((shNear * 0.62 + shFar * 0.38) * overWater, 0.0, 1.0);
+
+          float eps = 0.006;
+          float lAx = lum(texture2D(uWaterTex, uvA + vec2(eps, 0.0)).rgb);
+          float lAy = lum(texture2D(uWaterTex, uvA + vec2(0.0, eps)).rgb);
+          float lBx = lum(texture2D(uWaterTex, uvB + vec2(eps, 0.0)).rgb);
+          float lBy = lum(texture2D(uWaterTex, uvB + vec2(0.0, eps)).rgb);
+          vec3 texNormalOffset = vec3(
+            ((lA - lAx) * 0.65 + (lB - lBx) * 0.45) * 4.2,
+            0.0,
+            ((lA - lAy) * 0.65 + (lB - lBy) * 0.45) * 4.2
+          );
+          N = normalize(vWaveNormal + texNormalOffset);
+        } else {
+          // Lightweight Performance path: analytical wave normal + single-tap shadow.
+          float shMid = texture2D(uCoastMap, clamp(vTableUv + sunStep * 0.85, 0.0, 1.0)).b;
+          continentShadow = clamp(shMid * overWater, 0.0, 1.0);
+          N = vWaveNormal;
+        }
         vec3 V = normalize(uCameraPos - vWorldPos);
         vec3 H = normalize(uSunDir + V);
 
@@ -442,7 +446,11 @@ export function buildWarTableDecor(
     oceanUniforms.uCameraPos.value.copy(cameraPos);
   };
 
-  return { group, disposables, updateOcean };
+  const setQuality = (quality: GraphicsQuality): void => {
+    oceanUniforms.uHighQuality.value = quality === 'quality' ? 1.0 : 0.0;
+  };
+
+  return { group, disposables, updateOcean, setQuality };
 }
 
 export function buildTableLighting(): THREE.Group {
@@ -454,7 +462,7 @@ export function buildTableLighting(): THREE.Group {
   const key = new THREE.DirectionalLight('#fff2d6', 1.55);
   key.position.set(34, 68, 42);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.mapSize.set(2048, 2048);
   key.shadow.camera.near = 10;
   key.shadow.camera.far = 180;
   const d = 76;
