@@ -21,14 +21,15 @@ export function buildWarTableDecor(bounds: BoardGeoData['bounds']): TableDecor {
   // Nautical tactical ocean plane with subtle bathymetric depth gradient & lat/lon grid.
   const oceanGeo = new THREE.PlaneGeometry(tableW, tableH, 1, 1);
   oceanGeo.rotateX(-Math.PI / 2);
+  const oceanUniforms = {
+    uDeep: { value: new THREE.Color(TABLE_THEME.oceanDeep) },
+    uMid: { value: new THREE.Color(TABLE_THEME.oceanMid) },
+    uShallow: { value: new THREE.Color(TABLE_THEME.oceanShallow) },
+    uGrid: { value: new THREE.Color('#2c5876') },
+    uHalfSize: { value: new THREE.Vector2(tableW / 2, tableH / 2) },
+  };
   const oceanMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uDeep: { value: new THREE.Color(TABLE_THEME.oceanDeep) },
-      uMid: { value: new THREE.Color(TABLE_THEME.oceanMid) },
-      uShallow: { value: new THREE.Color(TABLE_THEME.oceanShallow) },
-      uGrid: { value: new THREE.Color('#2c5876') },
-      uHalfSize: { value: new THREE.Vector2(tableW / 2, tableH / 2) },
-    },
+    uniforms: oceanUniforms,
     vertexShader: /* glsl */ `
       varying vec2 vWorldXZ;
       void main() {

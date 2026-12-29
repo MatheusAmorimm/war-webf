@@ -15,6 +15,7 @@ import type { BoardGeoData, BoardMetaData } from '@/presentation/map/geo-types';
 import { ARMY_PALETTE, TABLE_THEME } from '@/presentation/map/palette';
 import { buildArmyTokensLayer, type ArmyTokensLayer } from './army-tokens';
 import { buildTableLighting, buildWarTableDecor } from './scene-theme';
+import { buildSeaRoutesLayer } from './sea-routes';
 import {
   TERRITORY_TOP_Y,
   buildTerritoryLayer,
@@ -181,9 +182,11 @@ export class Map3DRenderer implements MapRendererPort {
     scene.add(buildTableLighting());
 
     const decor = buildWarTableDecor(geo.bounds);
+    const seaRoutes = buildSeaRoutesLayer(meta, geo.bounds);
+    decor.group.add(seaRoutes.group);
     scene.add(decor.group);
     this.decorGroup = decor.group;
-    this.disposables.push(...decor.disposables);
+    this.disposables.push(...decor.disposables, ...seaRoutes.disposables);
 
     const territoryLayer = buildTerritoryLayer(geo);
     scene.add(territoryLayer.group);

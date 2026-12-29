@@ -172,6 +172,63 @@ export class Map2DRenderer implements MapRendererPort {
     this.oceanRect = oceanRect;
     panGroup.appendChild(oceanRect);
 
+    // Dashed maritime/long-distance attack routes rendered over the ocean beneath territory borders.
+    const routesGroup = document.createElementNS(SVG_NS, 'g');
+    routesGroup.setAttribute('pointer-events', 'none');
+    const getBow = (from: string, to: string): number => {
+      const pair = [from, to].sort().join('--');
+      if (pair === 'egito--franca') return -1.8;
+      if (pair === 'argelia--brasil') return -1.4;
+      if (pair === 'egito--polonia') return 0.9;
+      if (pair === 'argelia--franca') return -0.7;
+      if (pair === 'australia--sumatra') return 0.85;
+      if (pair === 'australia--novaguine') return -0.65;
+      return 0.35;
+    };
+    for (const route of meta.seaRoutes) {
+      const makeRoutePath = (d: string) => {
+        const p = document.createElementNS(SVG_NS, 'path');
+        p.setAttribute('d', d);
+        p.setAttribute('fill', 'none');
+        p.setAttribute('stroke', '#bae6fd');
+        p.setAttribute('stroke-width', '0.32');
+        p.setAttribute('stroke-dasharray', '1.1 0.75');
+        p.setAttribute('stroke-opacity', '0.8');
+        p.setAttribute('stroke-linecap', 'round');
+        p.setAttribute('data-sea-route', `${route.from}--${route.to}`);
+        routesGroup.appendChild(p);
+      };
+      const makeDot = (cx: number, cy: number) => {
+        const dot = document.createElementNS(SVG_NS, 'circle');
+        dot.setAttribute('cx', String(cx));
+        dot.setAttribute('cy', String(cy));
+        dot.setAttribute('r', '0.32');
+        dot.setAttribute('fill', '#e0f2fe');
+        dot.setAttribute('fill-opacity', '0.9');
+        routesGroup.appendChild(dot);
+      };
+
+      const [fx, fz] = route.fromPoint;
+      const [tx, tz] = route.toPoint;
+      if (route.wrap) {
+        makeRoutePath(`M${fx},${fz} L${geo.bounds.minX - 2.6},${fz}`);
+        makeRoutePath(`M${tx},${tz} L${geo.bounds.maxX + 2.6},${tz}`);
+        makeDot(fx, fz);
+        makeDot(tx, tz);
+        continue;
+      }
+      const dx = tx - fx;
+      const dz = tz - fz;
+      const dist = Math.hypot(dx, dz) || 1;
+      const bow = getBow(route.from, route.to);
+      const mx = (fx + tx) / 2 + (-dz / dist) * bow;
+      const mz = (fz + tz) / 2 + (dx / dist) * bow;
+      makeRoutePath(`M${fx},${fz} Q${mx},${mz} ${tx},${tz}`);
+      makeDot(fx, fz);
+      makeDot(tx, tz);
+    }
+    panGroup.appendChild(routesGroup);
+
     // Territories wrapped in a tactile drop-shadow group
     const landGroup = document.createElementNS(SVG_NS, 'g');
     landGroup.setAttribute('filter', 'url(#war-2d-land-shadow)');

@@ -37,17 +37,28 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function bboxToPolygon(bbox: BBox): Feature<Polygon> {
+function bboxToPolygon(bbox: BBox, stepDeg = 1): Feature<Polygon> {
   const [minLon, minLat, maxLon, maxLat] = bbox;
-  return turfPolygon([
-    [
-      [minLon, minLat],
-      [maxLon, minLat],
-      [maxLon, maxLat],
-      [minLon, maxLat],
-      [minLon, minLat],
-    ],
-  ]);
+  const ring: Position[] = [];
+
+  const pushEdge = (lon0: number, lat0: number, lon1: number, lat1: number) => {
+    const dist = Math.max(Math.abs(lon1 - lon0), Math.abs(lat1 - lat0));
+    const steps = Math.max(1, Math.ceil(dist / stepDeg));
+    for (let i = 0; i < steps; i++) {
+      const t = i / steps;
+      const lon = Math.round((lon0 + (lon1 - lon0) * t) * 1000) / 1000;
+      const lat = Math.round((lat0 + (lat1 - lat0) * t) * 1000) / 1000;
+      ring.push([lon, lat]);
+    }
+  };
+
+  pushEdge(minLon, minLat, maxLon, minLat);
+  pushEdge(maxLon, minLat, maxLon, maxLat);
+  pushEdge(maxLon, maxLat, minLon, maxLat);
+  pushEdge(minLon, maxLat, minLon, minLat);
+  ring.push([minLon, minLat]);
+
+  return turfPolygon([ring]);
 }
 
 function getCountryCode(props: Record<string, unknown> | null): string {
@@ -165,6 +176,40 @@ function closeRing(ring: Point2D[]): Ring2D {
   return deduped;
 }
 
+// Densify straight meridian/parallel clip edges at integer degrees AFTER @turf/intersect
+// (which collapses collinear vertices along bbox borders) so curved Natural Earth seams share identical points.
+function densifyLonLatRing(ring: readonly Position[]): Position[] {
+  const out: Position[] = [];
+  for (let i = 0; i < ring.length - 1; i++) {
+    const a = ring[i] as Position;
+    const b = ring[i + 1] as Position;
+    const lon0 = a[0] ?? 0;
+    const lat0 = a[1] ?? 0;
+    const lon1 = b[0] ?? 0;
+    const lat1 = b[1] ?? 0;
+    out.push([lon0, lat0]);
+
+    const dLon = lon1 - lon0;
+    const dLat = lat1 - lat0;
+    if (Math.abs(dLon) < 1e-6 && Math.abs(dLat) > 1) {
+      const step = dLat > 0 ? 1 : -1;
+      const start = dLat > 0 ? Math.floor(lat0) + 1 : Math.ceil(lat0) - 1;
+      for (let lat = start; dLat > 0 ? lat < lat1 - 1e-6 : lat > lat1 + 1e-6; lat += step) {
+        out.push([lon0, lat]);
+      }
+    } else if (Math.abs(dLat) < 1e-6 && Math.abs(dLon) > 1) {
+      const step = dLon > 0 ? 1 : -1;
+      const start = dLon > 0 ? Math.floor(lon0) + 1 : Math.ceil(lon0) - 1;
+      for (let lon = start; dLon > 0 ? lon < lon1 - 1e-6 : lon > lon1 + 1e-6; lon += step) {
+        out.push([lon, lat0]);
+      }
+    }
+  }
+  const last = ring[ring.length - 1];
+  if (last) out.push([last[0] ?? 0, last[1] ?? 0]);
+  return out;
+}
+
 function projectPolygons(
   polys: readonly Polygon[],
   projectFn: (pt: [number, number]) => [number, number] | null
@@ -174,7 +219,7 @@ function projectPolygons(
     const rings: Position[][] = [];
     for (const ring of poly.coordinates) {
       const projected: Position[] = [];
-      for (const coord of ring) {
+      for (const coord of densifyLonLatRing(ring)) {
         const lon = Math.max(-179.9, Math.min(179.9, coord[0] ?? 0));
         const lat = Math.max(-84, Math.min(84, coord[1] ?? 0));
         const p = projectFn([lon, lat]);
@@ -495,7 +540,35 @@ function main(): void {
     continentOutlines[continent.id] = toMultiPolygon2D(merged);
   }
 
-  // 6. Detect shared land borders from TopoJSON and derive sea routes automatically.
+  // 6. Emit the 24 canonical maritime/long-distance attack routes explicitly (never bogus overland pairs).
+  const maritimeEdges = new Set<string>([
+    edgeKey('alasca', 'vladivostok'),
+    edgeKey('mackenzie', 'groenlandia'),
+    edgeKey('ottawa', 'groenlandia'),
+    edgeKey('labrador', 'groenlandia'),
+    edgeKey('groenlandia', 'islandia'),
+    edgeKey('islandia', 'inglaterra'),
+    edgeKey('islandia', 'suecia'),
+    edgeKey('inglaterra', 'suecia'),
+    edgeKey('inglaterra', 'franca'),
+    edgeKey('inglaterra', 'alemanha'),
+    edgeKey('brasil', 'argelia'),
+    edgeKey('franca', 'argelia'),
+    edgeKey('franca', 'egito'),
+    edgeKey('polonia', 'egito'),
+    edgeKey('sudao', 'madagascar'),
+    edgeKey('africasul', 'madagascar'),
+    edgeKey('india', 'sumatra'),
+    edgeKey('vietna', 'borneu'),
+    edgeKey('borneu', 'novaguine'),
+    edgeKey('sumatra', 'australia'),
+    edgeKey('borneu', 'australia'),
+    edgeKey('novaguine', 'australia'),
+    edgeKey('china', 'japao'),
+    edgeKey('vladivostok', 'japao'),
+  ]);
+
+  // Keep TopoJSON land-pair count purely for build diagnostics.
   const adjIndices = neighbors(terrCollection.geometries);
   const landPairs = new Set<string>();
   for (let i = 0; i < terrCollection.geometries.length; i++) {
@@ -518,7 +591,7 @@ function main(): void {
   for (const territory of CLASSIC_BOARD.territories) {
     for (const neighbor of territory.neighbors) {
       const key = edgeKey(territory.id, neighbor);
-      if (seenEdges.has(key)) continue;
+      if (seenEdges.has(key) || !maritimeEdges.has(key)) continue;
       seenEdges.add(key);
 
       const isWrap =
@@ -538,22 +611,14 @@ function main(): void {
         continue;
       }
 
-      if (!landPairs.has(key)) {
-        const closest = closestCoastalPoints(territoriesOut[territory.id], territoriesOut[neighbor]);
-        const dist = Math.hypot(
-          closest.from[0] - closest.to[0],
-          closest.from[1] - closest.to[1]
-        );
-        // Skip bbox-clipped land contacts mistakenly missed by TopoJSON arc sharing.
-        if (dist <= 0.45) continue;
-        seaRoutes.push({
-          from: territory.id,
-          to: neighbor,
-          fromPoint: closest.from,
-          toPoint: closest.to,
-          wrap: false,
-        });
-      }
+      const closest = closestCoastalPoints(territoriesOut[territory.id], territoriesOut[neighbor]);
+      seaRoutes.push({
+        from: territory.id,
+        to: neighbor,
+        fromPoint: closest.from,
+        toPoint: closest.to,
+        wrap: false,
+      });
     }
   }
 

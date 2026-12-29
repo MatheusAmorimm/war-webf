@@ -13,7 +13,7 @@
         "minZ": -22.06,
         "maxZ": -16.37
       },
-      "area": 24.06
+      "area": 23.93
     },
     "mackenzie": {
       "anchor": [
@@ -26,7 +26,7 @@
         "minZ": -25.41,
         "maxZ": -18.25
       },
-      "area": 69.42
+      "area": 69.55
     },
     "groenlandia": {
       "anchor": [
@@ -251,16 +251,16 @@
     },
     "moscou": {
       "anchor": [
-        8.07,
-        -17.59
+        7.93,
+        -17.51
       ],
       "bbox": {
-        "minX": 0.92,
-        "maxX": 12.72,
-        "minZ": -23.47,
+        "minX": 0.94,
+        "maxX": 13.13,
+        "minZ": -24.86,
         "maxZ": -11.33
       },
-      "area": 58.11
+      "area": 59.16
     },
     "argelia": {
       "anchor": [
@@ -303,8 +303,8 @@
     },
     "sudao": {
       "anchor": [
-        9.05,
-        2.25
+        5.89,
+        -0.16
       ],
       "bbox": {
         "minX": 2.57,
@@ -312,7 +312,7 @@
         "minZ": -3.93,
         "maxZ": 9.01
       },
-      "area": 58.52
+      "area": 64.97
     },
     "africasul": {
       "anchor": [
@@ -342,55 +342,55 @@
     },
     "omsk": {
       "anchor": [
-        15.75,
-        -18.71
+        15.35,
+        -18.68
       ],
       "bbox": {
-        "minX": 9.49,
-        "maxX": 20.42,
-        "minZ": -23.78,
-        "maxZ": -14.45
+        "minX": 10.97,
+        "maxX": 21.45,
+        "minZ": -22.54,
+        "maxZ": -14.3
       },
-      "area": 42.41
+      "area": 42.2
     },
     "dudinka": {
       "anchor": [
-        21.91,
-        -18.11
+        20.06,
+        -20.37
       ],
       "bbox": {
-        "minX": 15.88,
-        "maxX": 27.89,
-        "minZ": -23.99,
-        "maxZ": -14.64
+        "minX": 14.52,
+        "maxX": 28.13,
+        "minZ": -24.96,
+        "maxZ": -14.54
       },
-      "area": 59.48
+      "area": 55.33
     },
     "siberia": {
       "anchor": [
-        28.73,
-        -19.78
+        29.83,
+        -19.6
       ],
       "bbox": {
-        "minX": 21.58,
-        "maxX": 33.93,
-        "minZ": -23.6,
-        "maxZ": -17.54
+        "minX": 22.01,
+        "maxX": 36.52,
+        "minZ": -23.54,
+        "maxZ": -16.64
       },
-      "area": 36.08
+      "area": 52.48
     },
     "vladivostok": {
       "anchor": [
-        34.25,
-        -20
+        39.94,
+        -20.22
       ],
       "bbox": {
-        "minX": 28.32,
+        "minX": 31.54,
         "maxX": 43.1,
-        "minZ": -23.52,
+        "minZ": -21.65,
         "maxZ": -8.68
       },
-      "area": 43.73
+      "area": 41.38
     },
     "aral": {
       "anchor": [
@@ -420,16 +420,16 @@
     },
     "tchita": {
       "anchor": [
-        28.49,
-        -16.18
+        27.56,
+        -15.78
       ],
       "bbox": {
-        "minX": 26.22,
-        "maxX": 36.42,
-        "minZ": -17.54,
-        "maxZ": -11.74
+        "minX": 23.6,
+        "maxX": 34.87,
+        "minZ": -17.67,
+        "maxZ": -13.77
       },
-      "area": 24.61
+      "area": 16.47
     },
     "orientemedio": {
       "anchor": [
@@ -559,9 +559,22 @@
       ],
       "toPoint": [
         43.1,
-        -20
+        -20.22
       ],
       "wrap": true
+    },
+    {
+      "from": "mackenzie",
+      "to": "groenlandia",
+      "fromPoint": [
+        -18.83,
+        -25.01
+      ],
+      "toPoint": [
+        -18.87,
+        -24.89
+      ],
+      "wrap": false
     },
     {
       "from": "groenlandia",
@@ -599,19 +612,6 @@
       "toPoint": [
         -10.38,
         -20.44
-      ],
-      "wrap": false
-    },
-    {
-      "from": "ottawa",
-      "to": "california",
-      "fromPoint": [
-        -34.2,
-        -14.26
-      ],
-      "toPoint": [
-        -34.98,
-        -14.26
       ],
       "wrap": false
     },
@@ -668,15 +668,54 @@
       "wrap": false
     },
     {
-      "from": "alemanha",
-      "to": "moscou",
+      "from": "inglaterra",
+      "to": "franca",
       "fromPoint": [
-        -0.51,
-        -15.85
+        -4.2,
+        -15.14
       ],
       "toPoint": [
-        0.92,
-        -16.27
+        -4.06,
+        -15
+      ],
+      "wrap": false
+    },
+    {
+      "from": "inglaterra",
+      "to": "alemanha",
+      "fromPoint": [
+        -4.2,
+        -15.14
+      ],
+      "toPoint": [
+        -3.88,
+        -15.04
+      ],
+      "wrap": false
+    },
+    {
+      "from": "franca",
+      "to": "argelia",
+      "fromPoint": [
+        -6.35,
+        -9.34
+      ],
+      "toPoint": [
+        -6.27,
+        -9.23
+      ],
+      "wrap": false
+    },
+    {
+      "from": "franca",
+      "to": "egito",
+      "fromPoint": [
+        -0.12,
+        -9.63
+      ],
+      "toPoint": [
+        -0.44,
+        -8.14
       ],
       "wrap": false
     },
@@ -694,24 +733,11 @@
       "wrap": false
     },
     {
-      "from": "argelia",
-      "to": "sudao",
-      "fromPoint": [
-        0.19,
-        0.11
-      ],
-      "toPoint": [
-        2.74,
-        -0.33
-      ],
-      "wrap": false
-    },
-    {
       "from": "sudao",
       "to": "madagascar",
       "fromPoint": [
-        8.73,
-        8.53
+        8.56,
+        8.67
       ],
       "toPoint": [
         9.94,
@@ -733,28 +759,15 @@
       "wrap": false
     },
     {
-      "from": "omsk",
-      "to": "mongolia",
+      "from": "vladivostok",
+      "to": "japao",
       "fromPoint": [
-        20.42,
-        -14.45
+        37.58,
+        -13.11
       ],
       "toPoint": [
-        21,
-        -14.33
-      ],
-      "wrap": false
-    },
-    {
-      "from": "omsk",
-      "to": "china",
-      "fromPoint": [
-        20.42,
-        -14.45
-      ],
-      "toPoint": [
-        20.87,
-        -14.3
+        37.63,
+        -12.96
       ],
       "wrap": false
     },
@@ -852,9 +865,9 @@
   ],
   "stats": {
     "territoryCount": 42,
-    "totalVertices": 8966,
-    "estimatedTriangles": 71728,
-    "seaRouteCount": 23,
-    "landNeighborPairCount": 51
+    "totalVertices": 9716,
+    "estimatedTriangles": 77728,
+    "seaRouteCount": 24,
+    "landNeighborPairCount": 45
   }
 }
