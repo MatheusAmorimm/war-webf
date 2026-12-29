@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="70%">
+      <stop offset="0%" stop-color="#13456b" />
+      <stop offset="55%" stop-color="#0a2740" />
+      <stop offset="100%" stop-color="#06131f" />
+    </radialGradient>
+    <linearGradient id="brass" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f7e492" />
+      <stop offset="48%" stop-color="#d4af55" />
+      <stop offset="100%" stop-color="#9e7426" />
+    </linearGradient>
+    <linearGradient id="helmet" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f6e38f" />
+      <stop offset="45%" stop-color="#cfa84e" />
+      <stop offset="100%" stop-color="#8d6620" />
+    </linearGradient>
+    <linearGradient id="blade" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e2e8f0" />
+      <stop offset="100%" stop-color="#94a3b8" />
+    </linearGradient>
+  </defs>
+
+  <!-- Tactical navy badge -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="url(#brass)" stroke-width="3" />
+  <rect x="6" y="6" width="52" height="52" rx="10" fill="none" stroke="#c4a259" stroke-opacity="0.45" stroke-width="1" />
+
+  <!-- Globe arcs & compass crosshairs -->
+  <g stroke="#2982b0" stroke-opacity="0.5" stroke-width="1.2" fill="none">
+    <circle cx="32" cy="32" r="20" />
+    <ellipse cx="32" cy="32" rx="10" ry="20" />
+    <line x1="12" y1="32" x2="52" y2="32" />
+    <line x1="32" y1="8" x2="32" y2="56" />
+  </g>
+
+  <!-- Crossed tactical sabers behind the helmet -->
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M13 49 L49 15 L52 13 L48 19 L17 51 Z" fill="url(#blade)" stroke="#0f172a" stroke-width="0.8" />
+    <path d="M51 49 L15 15 L12 13 L16 19 L47 51 Z" fill="url(#blade)" stroke="#0f172a" stroke-width="0.8" />
+    <line x1="13" y1="43" x2="21" y2="51" stroke="url(#brass)" stroke-width="3" />
+    <line x1="51" y1="43" x2="43" y2="51" stroke="url(#brass)" stroke-width="3" />
+  </g>
+
+  <!-- Tactical military helmet silhouette -->
+  <g>
+    <path
+      d="M17 36 C17 22, 23 15, 32 15 C41 15, 47 22, 47 36 L50 39 C50 40.5, 49 41.5, 47.5 41.5 L16.5 41.5 C15 41.5, 14 40.5, 14 39 Z"
+      fill="url(#helmet)"
+      stroke="#231907"
+      stroke-width="1.6"
+    />
+    <!-- Metallic highlight band -->
+    <path d="M21 31 C22 22, 26 18, 32 18" fill="none" stroke="#fef9c3" stroke-opacity="0.6" stroke-width="2.2" stroke-linecap="round" />
+    <!-- Chinstrap -->
+    <path d="M21 41.5 L24 49.5 L40 49.5 L43 41.5" fill="none" stroke="url(#brass)" stroke-width="2.6" stroke-linejoin="round" />
+    <rect x="29" y="47.5" width="6" height="4" rx="1" fill="#7c5a1a" stroke="#f7e492" stroke-width="0.9" />
+  </g>
+
+  <!-- Crimson & gold star emblem -->
+  <polygon
+    points="32,20.5 34.4,26.6 40.9,27 35.9,31.2 37.5,37.6 32,34.1 26.5,37.6 28.1,31.2 23.1,27 29.6,26.6"
+    fill="#dc2626"
+    stroke="#fef08a"
+    stroke-width="1.2"
+    stroke-linejoin="round"
+  />
+</svg>
+
