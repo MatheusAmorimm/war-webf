@@ -123,6 +123,7 @@ export class SupabaseAccountAdapter implements AccountPort {
 
   private client: SupabaseClient | null = null;
   private authUser: User | null = null;
+  private socialPollTimer: number | null = null;
   private state: AccountState;
 
   constructor(storage: StoragePort) {
@@ -204,6 +205,7 @@ export class SupabaseAccountAdapter implements AccountPort {
       const changed = nextUser?.id !== this.authUser?.id;
       this.authUser = nextUser;
       if (!nextUser) {
+        this.stopSocialPolling();
         this.emit({
           profile: null,
           history: this.localStore.getHistory(),
@@ -213,8 +215,33 @@ export class SupabaseAccountAdapter implements AccountPort {
         });
       } else if (changed) {
         void this.loadAccountData(client, nextUser);
+        this.startSocialPolling(client);
       }
     });
+    if (this.authUser) {
+      this.startSocialPolling(client);
+    }
+  }
+
+  private startSocialPolling(client: SupabaseClient): void {
+    this.stopSocialPolling();
+    if (typeof window === 'undefined') return;
+    this.socialPollTimer = window.setInterval(() => {
+      if (
+        !this.authUser ||
+        (typeof document !== 'undefined' && document.visibilityState !== 'visible')
+      ) {
+        return;
+      }
+      void this.fetchSocialData(client, this.authUser.id);
+    }, 20_000);
+  }
+
+  private stopSocialPolling(): void {
+    if (this.socialPollTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.socialPollTimer);
+      this.socialPollTimer = null;
+    }
   }
 
   private async loadAccountData(client: SupabaseClient, user: User): Promise<ActionResult> {
@@ -442,6 +469,7 @@ export class SupabaseAccountAdapter implements AccountPort {
   }
 
   async signOut(): Promise<void> {
+    this.stopSocialPolling();
     if (this.client) {
       await this.client.auth.signOut();
     }

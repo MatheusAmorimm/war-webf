@@ -18,16 +18,24 @@ export interface HubViewActions {
   onDismissGuestReconnect(): void;
   onJoinInvite(roomCode: string): void;
   onDismissInvite(inviteId: string): void;
+  onRespondFriendRequest(friendshipId: string, accept: boolean): void;
+  onToggleMute(): void;
   onSwitchAccount(): void;
   onToast(message: string, kind: 'info' | 'success' | 'warn' | 'error'): void;
 }
 
-// Central Command Hub shown after login or guest entry — clearly separated from Auth and Gameplay.
+// PC strategy-game style Command Hub with full-bleed war-room wallpaper, soundtrack toggle,
+// and a live notification bell for friend requests and game invites.
 export class HubView {
   readonly element: HTMLElement;
   private readonly contentEl: HTMLElement;
   private readonly accountNameEl: HTMLElement;
   private readonly accountSubEl: HTMLElement;
+  private readonly muteBtn: HTMLButtonElement;
+  private readonly bellBtn: HTMLButtonElement;
+  private readonly bellBadge: HTMLElement;
+  private readonly bellPopover: HTMLElement;
+  private readonly bellList: HTMLElement;
   private readonly actions: HubViewActions;
 
   private accountState: AccountState | null = null;
@@ -38,81 +46,168 @@ export class HubView {
     this.actions = actions;
 
     this.accountNameEl = el('div', {
-      className: 'text-sm font-extrabold text-white truncate max-w-[180px]',
+      className: 'text-xs sm:text-sm font-extrabold text-white truncate max-w-[160px]',
       text: 'Convidado',
     });
     this.accountSubEl = el('div', {
-      className: 'text-[10px] text-slate-400 truncate max-w-[180px]',
+      className: 'text-[10px] text-amber-200/80 truncate max-w-[160px]',
       text: 'Progresso local',
     });
 
-    const header = el(
+    this.muteBtn = el('button', {
+      type: 'button',
+      className:
+        'px-3 py-2 rounded-lg bg-[#091522]/85 hover:bg-[#12263b] border border-[#c4a259]/45 text-xs font-bold text-slate-100 cursor-pointer transition backdrop-blur-md',
+      title: 'Ligar / desligar trilha sonora',
+      text: '🔊 Som',
+      on: { click: () => actions.onToggleMute() },
+    });
+
+    this.bellBadge = el('span', {
+      className:
+        'hidden absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 border border-white/70 text-[10px] font-black text-white flex items-center justify-center shadow',
+      text: '0',
+    });
+    this.bellList = el('div', { className: 'space-y-2 max-h-72 overflow-y-auto' });
+    this.bellPopover = el(
       'div',
       {
         className:
-          'tex-wood-bar px-6 py-4 border-b border-[#c4a259]/45 flex flex-wrap items-center justify-between gap-3',
+          'hidden absolute top-full right-0 mt-2 z-50 w-80 rounded-xl border border-[#c4a259]/60 bg-[#0b1824]/98 p-3.5 shadow-2xl backdrop-blur-md space-y-2.5',
+      },
+      el(
+        'div',
+        { className: 'flex items-center justify-between border-b border-slate-700/80 pb-2' },
+        el('span', {
+          className: 'text-[11px] font-black uppercase tracking-[0.16em] text-[#edd26f]',
+          text: '🔔 Notificações',
+        }),
+        el('button', {
+          type: 'button',
+          className: 'text-[11px] font-semibold text-sky-300 hover:text-sky-200 cursor-pointer',
+          text: 'Ver Amigos',
+          on: {
+            click: () => {
+              this.bellPopover.classList.add('hidden');
+              actions.onOpenAccountTab('friends');
+            },
+          },
+        })
+      ),
+      this.bellList
+    );
+
+    this.bellBtn = el(
+      'button',
+      {
+        type: 'button',
+        className:
+          'relative px-3 py-2 rounded-lg bg-[#091522]/85 hover:bg-[#12263b] border border-[#c4a259]/45 text-sm text-slate-100 cursor-pointer transition backdrop-blur-md',
+        title: 'Notificações de amizade e convites',
+        attrs: { 'aria-label': 'Notificações' },
+        on: {
+          click: (e) => {
+            e.stopPropagation();
+            this.bellPopover.classList.toggle('hidden');
+          },
+        },
+      },
+      el('span', { text: '🔔' }),
+      this.bellBadge
+    );
+
+    const bellWrapper = el(
+      'div',
+      { className: 'relative' },
+      this.bellBtn,
+      this.bellPopover
+    );
+
+    document.addEventListener('pointerdown', (e) => {
+      if (this.bellPopover.classList.contains('hidden')) return;
+      if (e.target instanceof Node && bellWrapper.contains(e.target)) return;
+      this.bellPopover.classList.add('hidden');
+    });
+
+    const topBar = el(
+      'header',
+      {
+        className:
+          'relative z-30 w-full px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-b from-[#040a12]/90 via-[#040a12]/55 to-transparent',
       },
       el(
         'div',
         { className: 'flex items-center gap-3.5' },
         el('div', {
           className:
-            'w-11 h-11 rounded-xl bg-gradient-to-br from-[#c4a259] to-[#7f5e24] flex items-center justify-center text-[#16110c] font-extrabold text-2xl shadow-lg',
+            'w-11 h-11 rounded-xl bg-gradient-to-br from-[#edd26f] via-[#c4a259] to-[#6f501c] flex items-center justify-center text-[#140e07] font-black text-2xl shadow-[0_0_24px_rgba(196,162,89,0.5)] border border-[#f8e7a0]/70',
           text: 'W',
         }),
         el(
           'div',
           undefined,
-          el('h1', {
-            className: 'text-xl sm:text-2xl font-extrabold tracking-wider text-[#edd26f]',
-            text: 'HUB DE COMANDO',
+          el('div', {
+            className: 'text-[10px] font-black uppercase tracking-[0.26em] text-[#edd26f]',
+            text: 'Estratégia Global 3D',
           }),
-          el('p', {
-            className: 'text-[11px] text-slate-300',
-            text: 'WAR Tático • Central do Jogador',
+          el('h1', {
+            className: 'text-xl sm:text-2xl font-black tracking-[0.12em] text-white drop-shadow',
+            text: 'HUB DE COMANDO',
           })
         )
       ),
       el(
         'div',
         { className: 'flex flex-wrap items-center gap-2.5' },
+        this.muteBtn,
+        bellWrapper,
         el(
-          'div',
-          { className: 'px-3 py-1 rounded-lg bg-[#08121c] border border-slate-700/80 text-right' },
-          this.accountNameEl,
-          this.accountSubEl
-        ),
-        el('button', {
-          type: 'button',
-          className:
-            'px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-200 cursor-pointer',
-          text: 'Conta',
-          on: { click: () => actions.onSwitchAccount() },
-        })
+          'button',
+          {
+            type: 'button',
+            className:
+              'flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#091522]/85 hover:bg-[#12263b] border border-[#c4a259]/45 text-right cursor-pointer transition backdrop-blur-md',
+            on: { click: () => actions.onSwitchAccount() },
+          },
+          el('div', undefined, this.accountNameEl, this.accountSubEl),
+          el('span', { className: 'text-xs font-bold text-[#edd26f]', text: 'Conta' })
+        )
       )
     );
 
-    this.contentEl = el('div', { className: 'p-5 sm:p-7 space-y-5' });
+    this.contentEl = el('div', {
+      className: 'relative z-20 flex-1 w-full max-w-6xl mx-auto px-5 sm:px-8 pb-10 pt-2 flex flex-col justify-between gap-6',
+    });
 
-    const card = el(
-      'div',
-      {
-        className:
-          'tex-gunmetal w-full max-w-4xl rounded-2xl border border-[#c4a259]/45 shadow-2xl overflow-hidden backdrop-blur-md',
-      },
-      header,
-      this.contentEl
-    );
+    // Cinematic dark vignette over the generated 3D war-room wallpaper.
+    const bgOverlay = el('div', {
+      className:
+        'pointer-events-none absolute inset-0 z-10 bg-gradient-to-r from-[#040a12]/90 via-[#05101c]/68 to-[#040a12]/80',
+    });
+    const bgBottomFade = el('div', {
+      className:
+        'pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-[#040a12]/95 via-transparent to-[#040a12]/55',
+    });
 
     this.element = el(
       'div',
       {
-        className: 'tex-warroom-bg h-full w-full overflow-y-auto flex items-center justify-center p-4',
+        className: 'relative h-full w-full overflow-y-auto flex flex-col bg-[#040a12] bg-cover bg-center bg-no-repeat',
+        style: {
+          backgroundImage: "url('/images/hub-bg.jpg')",
+        },
       },
-      card
+      bgOverlay,
+      bgBottomFade,
+      topBar,
+      this.contentEl
     );
 
     this.render();
+  }
+
+  setMuted(muted: boolean): void {
+    this.muteBtn.textContent = muted ? '🔇 Mudo' : '🔊 Som';
   }
 
   setAccountState(state: AccountState): void {
@@ -124,6 +219,7 @@ export class HubView {
       this.accountNameEl.textContent = 'Convidado';
       this.accountSubEl.textContent = 'Progresso local';
     }
+    this.renderNotifications();
     this.render();
   }
 
@@ -135,6 +231,105 @@ export class HubView {
   setSavedGuestRoom(room: SavedGuestRoom | null): void {
     this.savedGuestRoom = room;
     this.render();
+  }
+
+  private renderNotifications(): void {
+    clearChildren(this.bellList);
+    const state = this.accountState;
+    const incomingFriends =
+      state?.friends.filter((f) => f.status === 'pending' && f.direction === 'incoming') ?? [];
+    const invites = state?.invites ?? [];
+    const total = incomingFriends.length + invites.length;
+
+    if (total > 0) {
+      this.bellBadge.textContent = String(total);
+      this.bellBadge.classList.remove('hidden');
+      this.bellBtn.classList.add('border-amber-400', 'shadow-[0_0_14px_rgba(245,158,11,0.45)]');
+    } else {
+      this.bellBadge.classList.add('hidden');
+      this.bellBtn.classList.remove('border-amber-400', 'shadow-[0_0_14px_rgba(245,158,11,0.45)]');
+    }
+
+    if (total === 0) {
+      this.bellList.append(
+        el('div', {
+          className: 'py-5 text-center text-xs text-slate-400',
+          text: 'Nenhuma notificação pendente.',
+        })
+      );
+      return;
+    }
+
+    for (const inv of invites) {
+      this.bellList.append(
+        el(
+          'div',
+          { className: 'rounded-lg bg-sky-950/60 border border-sky-400/50 p-2.5 space-y-2' },
+          el('div', {
+            className: 'text-xs font-bold text-sky-100',
+            text: `🎮 ${inv.fromDisplayName} convidou você para jogar!`,
+          }),
+          el('div', {
+            className: 'text-[10px] font-mono text-sky-300',
+            text: `Sala: ${inv.roomCode}`,
+          }),
+          el(
+            'div',
+            { className: 'flex gap-1.5' },
+            el('button', {
+              type: 'button',
+              className:
+                'flex-1 py-1.5 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-extrabold cursor-pointer',
+              text: 'Entrar',
+              on: {
+                click: () => {
+                  this.bellPopover.classList.add('hidden');
+                  this.actions.onJoinInvite(inv.roomCode);
+                },
+              },
+            }),
+            el('button', {
+              type: 'button',
+              className:
+                'px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold cursor-pointer',
+              text: 'Recusar',
+              on: { click: () => this.actions.onDismissInvite(inv.id) },
+            })
+          )
+        )
+      );
+    }
+
+    for (const req of incomingFriends) {
+      this.bellList.append(
+        el(
+          'div',
+          { className: 'rounded-lg bg-[#08121c] border border-amber-500/45 p-2.5 space-y-2' },
+          el('div', {
+            className: 'text-xs font-bold text-amber-100',
+            text: `👤 ${req.displayName} (@${req.username}) quer ser seu amigo.`,
+          }),
+          el(
+            'div',
+            { className: 'flex gap-1.5' },
+            el('button', {
+              type: 'button',
+              className:
+                'flex-1 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold cursor-pointer',
+              text: 'Aceitar',
+              on: { click: () => this.actions.onRespondFriendRequest(req.friendshipId, true) },
+            }),
+            el('button', {
+              type: 'button',
+              className:
+                'px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold cursor-pointer',
+              text: 'Recusar',
+              on: { click: () => this.actions.onRespondFriendRequest(req.friendshipId, false) },
+            })
+          )
+        )
+      );
+    }
   }
 
   private render(): void {
@@ -151,15 +346,16 @@ export class HubView {
       state?.friends.filter((f) => f.status === 'pending' && f.direction === 'incoming').length ?? 0;
     const invites = state?.invites ?? [];
 
-    // Resume saved match banner
+    const alertsStack = el('div', { className: 'space-y-2.5' });
+
     if (this.savedRoomCode) {
       const code = this.savedRoomCode;
-      this.contentEl.append(
+      alertsStack.append(
         el(
           'div',
           {
             className:
-              'flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#19150e] border border-[#c4a259]/55 p-3.5',
+              'flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#19150e]/92 border border-[#c4a259]/65 px-4 py-3 backdrop-blur-md shadow-xl',
           },
           el('div', {
             className: 'text-xs sm:text-sm text-amber-200 font-semibold',
@@ -168,7 +364,7 @@ export class HubView {
           el('button', {
             type: 'button',
             className:
-              'px-4 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] text-slate-950 font-bold text-xs cursor-pointer',
+              'px-4 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] text-slate-950 font-extrabold text-xs cursor-pointer',
             text: 'Retomar Partida',
             on: { click: () => this.actions.onResumeSaved(code) },
           })
@@ -176,19 +372,18 @@ export class HubView {
       );
     }
 
-    // Reconnect guest room banner (for players who dropped or closed the tab mid-game)
     if (this.savedGuestRoom && this.savedGuestRoom.roomCode !== this.savedRoomCode) {
       const guestRoom = this.savedGuestRoom;
-      this.contentEl.append(
+      alertsStack.append(
         el(
           'div',
           {
             className:
-              'flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-950/60 border border-sky-400/60 p-3.5',
+              'flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-950/85 border border-sky-400/65 px-4 py-3 backdrop-blur-md shadow-xl',
           },
           el('div', {
             className: 'text-xs sm:text-sm text-sky-100 font-semibold',
-            text: `🔄 Partida online recente encontrada (Sala ${guestRoom.roomCode} • ${guestRoom.playerName}).`,
+            text: `🔄 Partida online recente (Sala ${guestRoom.roomCode} • ${guestRoom.playerName}).`,
           }),
           el(
             'div',
@@ -212,18 +407,17 @@ export class HubView {
       );
     }
 
-    // Incoming friend room invites banner
     for (const inv of invites) {
-      this.contentEl.append(
+      alertsStack.append(
         el(
           'div',
           {
             className:
-              'flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-950/55 border border-sky-400/55 p-3.5',
+              'flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-950/80 border border-sky-400/60 px-4 py-3 backdrop-blur-md shadow-xl',
           },
           el('div', {
             className: 'text-xs sm:text-sm text-sky-100 font-semibold',
-            text: `📩 ${inv.fromDisplayName} convidou você para uma sala!`,
+            text: `📩 ${inv.fromDisplayName} convidou você para uma sala (${inv.roomCode})!`,
           }),
           el(
             'div',
@@ -231,14 +425,14 @@ export class HubView {
             el('button', {
               type: 'button',
               className:
-                'px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs cursor-pointer',
-              text: 'Entrar na Sala',
+                'px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs cursor-pointer',
+              text: 'Entrar',
               on: { click: () => this.actions.onJoinInvite(inv.roomCode) },
             }),
             el('button', {
               type: 'button',
               className:
-                'px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs cursor-pointer',
+                'px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer',
               text: 'Dispensar',
               on: { click: () => this.actions.onDismissInvite(inv.id) },
             })
@@ -247,133 +441,221 @@ export class HubView {
       );
     }
 
-    const hubCard = (
+    const menuItem = (
       icon: string,
       title: string,
       subtitle: string,
-      footer: HTMLElement | null,
       accentBorder: string,
-      onClick: () => void
+      extra: HTMLElement | null,
+      onClick: () => void,
+      primary = false
     ) =>
       el(
         'button',
         {
           type: 'button',
-          className: `text-left p-5 rounded-2xl bg-[#0b1824]/90 hover:bg-[#132638] border ${accentBorder} transition shadow-xl flex flex-col justify-between gap-3 cursor-pointer`,
+          className: `group w-full text-left rounded-xl border ${accentBorder} ${
+            primary
+              ? 'bg-gradient-to-r from-[#2c210e]/95 via-[#1a150b]/92 to-[#0b1824]/88 px-6 py-5 shadow-[0_12px_40px_rgba(196,162,89,0.28)]'
+              : 'bg-[#08131f]/82 hover:bg-[#0f2236]/92 px-5 py-4 shadow-xl'
+          } backdrop-blur-md transition-all duration-200 hover:translate-x-1 cursor-pointer flex items-center justify-between gap-4`,
           on: { click: onClick },
         },
         el(
           'div',
-          { className: 'space-y-1.5' },
-          el('div', { className: 'text-3xl', text: icon }),
-          el('h2', { className: 'text-lg sm:text-xl font-extrabold text-white', text: title }),
-          el('p', { className: 'text-xs text-slate-300 leading-relaxed', text: subtitle })
+          { className: 'flex items-center gap-4 min-w-0' },
+          el('div', {
+            className: `shrink-0 w-12 h-12 rounded-xl flex items-center justify-center text-2xl ${
+              primary
+                ? 'bg-gradient-to-br from-[#edd26f] to-[#a9843b] text-[#140e07] shadow-lg'
+                : 'bg-[#0b1d30] border border-slate-700/80'
+            }`,
+            text: icon,
+          }),
+          el(
+            'div',
+            { className: 'min-w-0 space-y-0.5' },
+            el('div', {
+              className: `${
+                primary ? 'text-xl sm:text-2xl text-[#edd26f]' : 'text-base sm:text-lg text-white'
+              } font-black tracking-wide uppercase`,
+              text: title,
+            }),
+            el('p', {
+              className: 'text-xs text-slate-300 leading-snug',
+              text: subtitle,
+            }),
+            extra ?? ''
+          )
         ),
-        footer ?? ''
+        el('span', {
+          className:
+            'text-lg font-black text-slate-400 group-hover:text-[#edd26f] transition shrink-0',
+          text: '→',
+        })
       );
 
-    this.contentEl.append(
+    // PC Game Split Layout: bold vertical command menu on the left, live commander telemetry on the right.
+    const menuColumn = el(
+      'div',
+      { className: 'w-full lg:w-[54%] space-y-3' },
       el(
         'div',
-        { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
-        hubCard(
-          '⚔️',
-          'Jogar',
-          'Crie uma sala online, entre com código ou enfrente a IA no tabuleiro 3D.',
-          el('span', {
-            className: 'inline-flex items-center text-xs font-extrabold text-[#edd26f]',
-            text: 'Abrir salas e modos →',
-          }),
-          'border-[#c4a259]/65 hover:border-[#edd26f]',
-          () => this.actions.onPlay()
+        { className: 'pb-2 space-y-1.5' },
+        el('div', {
+          className:
+            'inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#091522]/85 border border-[#c4a259]/45 text-[10px] font-black uppercase tracking-[0.22em] text-[#edd26f]',
+          text: '● Operações Ativas',
+        }),
+        el('h2', {
+          className:
+            'text-3xl sm:text-5xl font-black tracking-wider text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.85)]',
+          text: 'WAR TÁTICO',
+        }),
+        el('p', {
+          className: 'text-xs sm:text-sm text-slate-200/90 max-w-md leading-relaxed drop-shadow',
+          text: 'Comande impérios históricos em um tabuleiro 3D com mapa real, partidas online e conquistas globais.',
+        })
+      ),
+      menuItem(
+        '⚔️',
+        'Jogar',
+        'Crie sala online, entre com código ou enfrente a IA.',
+        'border-[#edd26f]/85 hover:border-[#fff0a8]',
+        null,
+        () => this.actions.onPlay(),
+        true
+      ),
+      menuItem(
+        '👤',
+        'Ver Perfil',
+        'Histórico de partidas, taxa de vitória e império favorito.',
+        'border-sky-500/45 hover:border-sky-300',
+        el(
+          'div',
+          { className: 'flex flex-wrap items-center gap-2 pt-1 text-[10px] font-mono text-sky-200' },
+          el('span', { className: 'px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700', text: `${totalMatches} partidas` }),
+          el('span', { className: 'px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700', text: `${totalWins} vitórias (${winRate}%)` })
         ),
-        hubCard(
-          '👤',
-          'Ver Perfil',
-          'Acompanhe seu histórico de partidas, taxa de vitória e edite seu império favorito.',
+        () => this.actions.onOpenAccountTab('history')
+      ),
+      menuItem(
+        '🏆',
+        'Ver Conquistas',
+        'Medalhas raras, épicas e lendárias em batalha.',
+        'border-amber-500/45 hover:border-amber-300',
+        el(
+          'div',
+          { className: 'w-48 max-w-full space-y-1 pt-1' },
           el(
             'div',
-            { className: 'flex flex-wrap items-center gap-2 text-[11px] font-mono text-sky-200' },
-            el('span', { className: 'px-2 py-0.5 rounded bg-slate-900 border border-slate-700', text: `${totalMatches} partidas` }),
-            el('span', { className: 'px-2 py-0.5 rounded bg-slate-900 border border-slate-700', text: `${totalWins} vitórias (${winRate}%)` })
+            { className: 'flex justify-between text-[10px] font-bold text-amber-200' },
+            el('span', { text: `${unlockedCount}/${achTotal} medalhas` }),
+            el('span', { text: `${achPct}%` })
           ),
-          'border-sky-500/45 hover:border-sky-400',
-          () => this.actions.onOpenAccountTab('history')
-        ),
-        hubCard(
-          '🏆',
-          'Ver Conquistas',
-          'Desbloqueie medalhas raras, épicas e lendárias vencendo batalhas estratégicas.',
           el(
             'div',
-            { className: 'w-full space-y-1' },
-            el(
-              'div',
-              { className: 'flex justify-between text-[10px] font-bold text-amber-200' },
-              el('span', { text: `${unlockedCount}/${achTotal} desbloqueadas` }),
-              el('span', { text: `${achPct}%` })
-            ),
-            el(
-              'div',
-              { className: 'h-2 w-full rounded-full bg-slate-900 overflow-hidden border border-slate-700' },
-              el('div', {
-                className: 'h-full bg-gradient-to-r from-[#c4a259] to-[#edd26f]',
-                style: { width: `${achPct}%` },
+            { className: 'h-1.5 w-full rounded-full bg-slate-900 overflow-hidden border border-slate-700' },
+            el('div', {
+              className: 'h-full bg-gradient-to-r from-[#c4a259] to-[#edd26f]',
+              style: { width: `${achPct}%` },
+            })
+          )
+        ),
+        () => this.actions.onOpenAccountTab('achievements')
+      ),
+      menuItem(
+        '👥',
+        'Amigos',
+        state?.profile
+          ? 'Adicione amigos pelo código e envie convites de sala.'
+          : 'Entre em uma conta para adicionar amigos online.',
+        'border-emerald-500/45 hover:border-emerald-300',
+        el(
+          'div',
+          { className: 'flex flex-wrap items-center gap-2 pt-1 text-[10px] font-mono text-emerald-200' },
+          el('span', { className: 'px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700', text: `${acceptedFriends} amigo(s)` }),
+          pendingFriends > 0
+            ? el('span', {
+                className: 'px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-200 font-bold',
+                text: `${pendingFriends} pendente(s)`,
               })
-            )
-          ),
-          'border-amber-500/45 hover:border-amber-300',
-          () => this.actions.onOpenAccountTab('achievements')
+            : null
         ),
-        hubCard(
-          '👥',
-          'Amigos',
-          'Adicione amigos pelo @usuario ou código WAR-XXXX e envie convites de sala.',
-          el(
-            'div',
-            { className: 'flex flex-wrap items-center gap-2 text-[11px] font-semibold' },
-            el('span', {
-              className: 'px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-emerald-200',
-              text: `${acceptedFriends} amigo(s)`,
-            }),
-            pendingFriends + invites.length > 0
-              ? el('span', {
-                  className: 'px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-extrabold',
-                  text: `${pendingFriends + invites.length} pendente(s)`,
-                })
-              : ''
-          ),
-          'border-emerald-500/45 hover:border-emerald-400',
-          () => this.actions.onOpenAccountTab('friends')
-        )
+        () => this.actions.onOpenAccountTab('friends')
       )
     );
 
-    if (state?.profile) {
-      const code = state.profile.friendCode;
-      this.contentEl.append(
+    const statusPanel = el(
+      'div',
+      { className: 'hidden lg:flex flex-col justify-end items-end w-[40%] gap-3' },
+      el(
+        'div',
+        {
+          className:
+            'w-full max-w-xs rounded-2xl border border-[#c4a259]/45 bg-[#07131f]/82 p-5 backdrop-blur-md shadow-2xl space-y-3',
+        },
+        el('div', {
+          className: 'text-[10px] font-black uppercase tracking-[0.2em] text-[#edd26f] border-b border-slate-700/80 pb-2',
+          text: 'Quadro de Serviço',
+        }),
         el(
           'div',
-          {
-            className:
-              'rounded-xl bg-[#08121c]/80 border border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300',
-          },
-          el('span', { text: `Seu código de amizade: ${code}` }),
-          el('button', {
-            type: 'button',
-            className: 'px-3 py-1 rounded-lg bg-[#c4a259]/20 hover:bg-[#c4a259]/35 border border-[#c4a259]/45 text-[#edd26f] font-bold cursor-pointer',
-            text: 'Copiar Código',
-            on: {
-              click: () => {
-                void copyToClipboard(code).then((ok) =>
-                  this.actions.onToast(ok ? `Código ${code} copiado!` : code, 'success')
-                );
+          { className: 'grid grid-cols-2 gap-2.5 text-center' },
+          el(
+            'div',
+            { className: 'rounded-lg bg-[#0a1b2d]/90 border border-slate-700/70 p-2.5' },
+            el('div', { className: 'text-2xl font-black text-white font-mono', text: String(totalMatches) }),
+            el('div', { className: 'text-[10px] uppercase tracking-wider text-slate-400', text: 'Partidas' })
+          ),
+          el(
+            'div',
+            { className: 'rounded-lg bg-[#0a1b2d]/90 border border-slate-700/70 p-2.5' },
+            el('div', { className: 'text-2xl font-black text-[#edd26f] font-mono', text: `${winRate}%` }),
+            el('div', { className: 'text-[10px] uppercase tracking-wider text-slate-400', text: 'Vitórias' })
+          )
+        ),
+        state?.profile
+          ? el(
+              'button',
+              {
+                type: 'button',
+                className:
+                  'w-full flex items-center justify-between px-3 py-2 rounded-lg bg-[#0a1b2d] hover:bg-[#122b45] border border-[#c4a259]/50 text-xs cursor-pointer transition',
+                on: {
+                  click: () => {
+                    const code = state.profile?.friendCode;
+                    if (!code) return;
+                    void copyToClipboard(code).then((ok) =>
+                      this.actions.onToast(ok ? `Código ${code} copiado!` : code, 'success')
+                    );
+                  },
+                },
               },
-            },
-          })
-        )
-      );
-    }
+              el('span', { className: 'text-slate-300', text: 'Seu código:' }),
+              el('span', { className: 'font-mono font-extrabold text-[#edd26f]', text: `${state.profile.friendCode} 📋` })
+            )
+          : el('div', {
+              className: 'text-[11px] text-slate-300 text-center',
+              text: 'Entre com sua conta para salvar histórico na nuvem.',
+            })
+      )
+    );
+
+    const footerBar = el(
+      'div',
+      {
+        className:
+          'w-full flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300/80 border-t border-white/10 pt-3',
+      },
+      el('span', { text: '8 Impérios históricos • Tabuleiro 3D Natural Earth 50m • Regras Grow' }),
+      el('span', { className: 'text-[#edd26f] font-bold', text: 'WAR Tático — Edição Online' })
+    );
+
+    this.contentEl.append(
+      alertsStack,
+      el('div', { className: 'flex-1 flex items-center justify-between gap-8' }, menuColumn, statusPanel),
+      footerBar
+    );
   }
 }
-

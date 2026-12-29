@@ -1,6 +1,6 @@
 import { ACHIEVEMENT_BY_ID } from '@/application/account/achievements';
 import type { BotDifficulty } from '@/application/bots/bot-strategy';
-import type { AccountPort } from '@/application/ports/account-port';
+import type { AccountPort, RoomInviteEntry } from '@/application/ports/account-port';
 import type { AudioPort, SoundEffect } from '@/application/ports/audio-port';
 import type { MapRendererPort } from '@/application/ports/map-renderer-port';
 import type { StoragePort } from '@/application/ports/storage-port';
@@ -14,7 +14,11 @@ import type { PlayerId } from '@/domain/model/ids';
 import type { ArmyColor, GameRules } from '@/domain/model/rules';
 import { MANDATORY_TRADE_HAND_SIZE } from '@/domain/rules/cards';
 import { canFortifyRoute, getMovableArmies } from '@/domain/rules/fortify';
-import { getTotalReinforcements } from '@/domain/rules/reinforcement';
+import {
+  getAvailableForTerritory,
+  getTotalContinentReinforcements,
+  getTotalReinforcements,
+} from '@/domain/rules/reinforcement';
 import { isAttackBlockedByRound, isFortifyBlockedByRound } from '@/domain/rules/turn-flow';
 import { AccountModal } from '@/presentation/components/account-modal';
 import { ModalManager } from '@/presentation/components/modals';
@@ -125,6 +129,9 @@ export class AppController {
   private colorblindMode = false;
   private updateBannerEl: HTMLElement | null = null;
   private reconnectBannerEl: HTMLElement | null = null;
+  private invitePopupEl: HTMLElement | null = null;
+  private inviteIdsSeeded = false;
+  private readonly knownInviteIds = new Set<string>();
 
   constructor(root: HTMLElement, deps: AppRuntimeDeps) {
     this.root = root;
@@ -139,6 +146,10 @@ export class AppController {
     this.modals = new ModalManager(root, {
       sendCommand: (cmd) => this.sendActiveCommand(cmd),
       onCloseCombat: () => {
+        this.selectedTerritoryId = null;
+        this.refreshGameUI();
+      },
+      onFortifySubmitted: () => {
         this.selectedTerritoryId = null;
         this.refreshGameUI();
       },
@@ -198,6 +209,9 @@ export class AppController {
         this.setScreen('lobby');
       },
       onDismissInvite: (inviteId) => void this.deps.account.dismissRoomInvite(inviteId),
+      onRespondFriendRequest: (friendshipId, accept) =>
+        void this.handleRespondFriendRequest(friendshipId, accept),
+      onToggleMute: () => this.toggleGlobalMute(),
       onSwitchAccount: () => this.accountModal.open('account'),
       onToast: (msg, kind) => this.modals.showToast(msg, kind),
     });
@@ -231,6 +245,13 @@ export class AppController {
       onStartOnline: () => this.room?.primarySession.startGame(),
       onLeaveOnline: () => this.exitToLobby(),
       onOpenAccount: (tab) => this.accountModal.open(tab),
+      onRespondFriendRequest: (friendshipId, accept) =>
+        void this.handleRespondFriendRequest(friendshipId, accept),
+      onJoinInvite: (code) => {
+        this.lobbyView.prefillJoinRoom(code);
+        this.setScreen('lobby');
+      },
+      onDismissInvite: (inviteId) => void this.deps.account.dismissRoomInvite(inviteId),
       onBackToHub: () => {
         this.syncSavedRoomBanners();
         this.setScreen('hub');
@@ -251,6 +272,21 @@ export class AppController {
       ).length;
       this.lobbyView.setAccountState(acct, pendingFriends + acct.invites.length);
       this.hubView.setAccountState(acct);
+
+      // Show a dedicated notification popup whenever a new game invite arrives live.
+      if (!acct.ready) return;
+      if (!this.inviteIdsSeeded) {
+        this.inviteIdsSeeded = true;
+        for (const inv of acct.invites) this.knownInviteIds.add(inv.id);
+        return;
+      }
+      for (const inv of acct.invites) {
+        if (!this.knownInviteIds.has(inv.id)) {
+          this.knownInviteIds.add(inv.id);
+          this.showInviteNotification(inv);
+          this.deps.audio.play('turn');
+        }
+      }
     });
 
     this.gameView = new GameView({
@@ -265,7 +301,7 @@ export class AppController {
       },
       onOpenObjective: () => {
         const viewer = this.getViewerPlayer();
-        if (viewer) this.modals.openObjective(viewer);
+        if (viewer) this.modals.openObjective(viewer, { autoReveal: true });
       },
       onOpenCards: () => {
         const view = this.getCurrentView();
@@ -284,11 +320,7 @@ export class AppController {
         this.refreshGameUI();
       },
       onResetCamera: () => this.mapRenderer?.resetCamera(),
-      onToggleMute: () => {
-        const next = !this.deps.audio.isMuted();
-        this.deps.audio.setMuted(next);
-        this.gameView.setMuted(next);
-      },
+      onToggleMute: () => this.toggleGlobalMute(),
       onChangeMusicVolume: (volume) => {
         this.deps.audio.setMusicVolume(volume);
         this.deps.storage.setItem(MUSIC_VOL_PREF_KEY, String(volume));
@@ -391,7 +423,7 @@ export class AppController {
       }
       if (modalKind !== 'none' || this.accountModal.isOpen()) return;
       const viewer = this.getViewerPlayer();
-      if (viewer) this.modals.openObjective(viewer);
+      if (viewer) this.modals.openObjective(viewer, { autoReveal: true });
       return;
     }
 
@@ -427,9 +459,7 @@ export class AppController {
     if (e.ctrlKey) return;
 
     if (key === 'm') {
-      const next = !this.deps.audio.isMuted();
-      this.deps.audio.setMuted(next);
-      this.gameView.setMuted(next);
+      this.toggleGlobalMute();
       return;
     }
     if (key === 'v') {
@@ -489,6 +519,101 @@ export class AppController {
     this.hubView.element.classList.toggle('hidden', screen !== 'hub');
     this.lobbyView.element.classList.toggle('hidden', screen !== 'lobby');
     this.gameView.element.classList.toggle('hidden', screen !== 'game');
+    if (screen === 'hub' || screen === 'lobby') {
+      this.deps.audio.setMusicTrack('ambient');
+    } else if (screen === 'auth') {
+      this.deps.audio.setMusicTrack('none');
+    }
+  }
+
+  private toggleGlobalMute(): void {
+    const next = !this.deps.audio.isMuted();
+    this.deps.audio.setMuted(next);
+    this.gameView.setMuted(next);
+    this.hubView.setMuted(next);
+  }
+
+  private async handleRespondFriendRequest(friendshipId: string, accept: boolean): Promise<void> {
+    const res = await this.deps.account.respondFriendRequest(friendshipId, accept);
+    if (!res.ok) {
+      this.modals.showToast(res.error ?? 'Erro ao responder solicitação.', 'error');
+      return;
+    }
+    this.modals.showToast(accept ? 'Amizade aceita!' : 'Solicitação recusada.', 'success');
+  }
+
+  private showInviteNotification(invite: RoomInviteEntry): void {
+    this.invitePopupEl?.remove();
+    const popup = el(
+      'div',
+      {
+        className:
+          'fixed top-5 right-5 z-[100] w-80 max-w-[calc(100vw-2rem)] rounded-2xl border-2 border-sky-400 bg-[#081626]/98 p-4 shadow-[0_18px_50px_rgba(0,0,0,0.85)] backdrop-blur-md space-y-3 modal-motion-in',
+      },
+      el(
+        'div',
+        { className: 'flex items-start justify-between gap-2' },
+        el(
+          'div',
+          { className: 'space-y-0.5 min-w-0' },
+          el('div', {
+            className: 'text-[10px] font-black uppercase tracking-[0.2em] text-sky-300',
+            text: '🎮 Convite de Jogo',
+          }),
+          el('div', {
+            className: 'text-sm font-extrabold text-white truncate',
+            text: `${invite.fromDisplayName} chamou você!`,
+          }),
+          el('div', {
+            className: 'text-xs font-mono text-amber-200',
+            text: `Sala: ${invite.roomCode}`,
+          })
+        ),
+        el('button', {
+          type: 'button',
+          className: 'text-slate-400 hover:text-white text-lg leading-none cursor-pointer',
+          text: '×',
+          on: { click: () => this.dismissInvitePopup() },
+        })
+      ),
+      el(
+        'div',
+        { className: 'flex gap-2' },
+        el('button', {
+          type: 'button',
+          className:
+            'flex-1 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs cursor-pointer transition',
+          text: 'Aceitar e Entrar',
+          on: {
+            click: () => {
+              this.dismissInvitePopup();
+              void this.deps.account.dismissRoomInvite(invite.id);
+              this.lobbyView.prefillJoinRoom(invite.roomCode);
+              this.setScreen('lobby');
+            },
+          },
+        }),
+        el('button', {
+          type: 'button',
+          className:
+            'px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer transition',
+          text: 'Recusar',
+          on: {
+            click: () => {
+              this.dismissInvitePopup();
+              void this.deps.account.dismissRoomInvite(invite.id);
+            },
+          },
+        })
+      )
+    );
+    this.invitePopupEl = popup;
+    this.root.appendChild(popup);
+  }
+
+  private dismissInvitePopup(): void {
+    this.invitePopupEl?.remove();
+    this.invitePopupEl = null;
   }
 
   private consumePendingInvite(): void {
@@ -936,6 +1061,9 @@ export class AppController {
     const view = snap.view;
     if (!view) return;
 
+    if (view.version < this.lastVersionSeen) {
+      this.lastVersionSeen = -1;
+    }
     const isNewVersion = view.version !== this.lastVersionSeen;
     if (isNewVersion) {
       this.lastVersionSeen = view.version;
@@ -980,7 +1108,7 @@ export class AppController {
           this.deps.audio.play('warDrums');
         } else if (view.phase === 'fortify') {
           this.deps.audio.play('phaseFortify');
-        } else if (view.phase === 'reinforce' && this.isMyTurn(view)) {
+        } else if (view.phase === 'reinforce' && this.isMyTurn(view) && !turnChanged) {
           this.deps.audio.play('phaseReinforce');
         }
       }
@@ -1182,9 +1310,14 @@ export class AppController {
         return;
       }
       const contId = CLASSIC_BOARD_INDEX.territoriesById[territoryId].continent;
-      const available = view.reinforcements.free + (view.reinforcements.byContinent[contId] ?? 0);
+      const available = getAvailableForTerritory(view.reinforcements, contId);
       if (available <= 0) {
-        this.modals.showToast('Bônus restante pertence a outro continente (RN-14).', 'warn');
+        this.modals.showToast(
+          getTotalContinentReinforcements(view.reinforcements) > 0
+            ? 'Posicione primeiro os bônus de continente antes das tropas livres (RN-14).'
+            : 'Bônus restante pertence a outro continente (RN-14).',
+          'warn'
+        );
         return;
       }
       const desired = shiftKey ? 5 : this.gameView.getDeployAmount();
@@ -1241,6 +1374,7 @@ export class AppController {
         this.selectedTerritoryId = null;
         this.refreshGameUI();
       } else if (
+        getMovableArmies(view.territories[this.selectedTerritoryId]) >= 1 &&
         canFortifyRoute(
           this.selectedTerritoryId,
           territoryId,
@@ -1254,6 +1388,11 @@ export class AppController {
       } else if (getMovableArmies(tState) >= 1) {
         this.selectedTerritoryId = territoryId;
         this.refreshGameUI();
+      } else if (tState.fortifiedIn > 0) {
+        this.modals.showToast(
+          `Essas ${tState.fortifiedIn} tropa(s) já foram remanejadas neste turno (RN-41).`,
+          'warn'
+        );
       } else {
         this.modals.showToast('Só é possível remanejar para territórios adjacentes.', 'warn');
       }

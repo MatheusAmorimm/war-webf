@@ -57,6 +57,9 @@ export interface LobbyViewActions {
   onStartOnline(): void;
   onLeaveOnline(): void;
   onOpenAccount(tab: AccountModalTab): void;
+  onRespondFriendRequest(friendshipId: string, accept: boolean): void;
+  onJoinInvite(roomCode: string): void;
+  onDismissInvite(inviteId: string): void;
   onBackToHub(): void;
 }
 
@@ -76,6 +79,11 @@ export class LobbyView {
   private readonly contentEl: HTMLElement;
   private readonly actions: LobbyViewActions;
   private readonly friendsBtn: HTMLButtonElement;
+  private readonly bellBtn: HTMLButtonElement;
+  private readonly bellBadge: HTMLElement;
+  private readonly bellPopover: HTMLElement;
+  private readonly bellList: HTMLElement;
+  private accountState: AccountState | null = null;
 
   private panel: LobbyPanel = 'menu';
   private savedRoomCode: string | null = null;
@@ -112,6 +120,64 @@ export class LobbyView {
       on: { click: () => actions.onOpenAccount('friends') },
     });
 
+    this.bellBadge = el('span', {
+      className:
+        'hidden absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 border border-white/70 text-[10px] font-black text-white flex items-center justify-center shadow',
+      text: '0',
+    });
+    this.bellList = el('div', { className: 'space-y-2 max-h-64 overflow-y-auto' });
+    this.bellPopover = el(
+      'div',
+      {
+        className:
+          'hidden absolute top-full right-0 mt-2 z-50 w-72 rounded-xl border border-[#c4a259]/60 bg-[#0b1824]/98 p-3 shadow-2xl backdrop-blur-md space-y-2',
+      },
+      el(
+        'div',
+        { className: 'flex items-center justify-between border-b border-slate-700/80 pb-1.5' },
+        el('span', {
+          className: 'text-[10px] font-black uppercase tracking-[0.16em] text-[#edd26f]',
+          text: '🔔 Notificações',
+        }),
+        el('button', {
+          type: 'button',
+          className: 'text-[11px] font-semibold text-sky-300 hover:text-sky-200 cursor-pointer',
+          text: 'Ver Amigos',
+          on: {
+            click: () => {
+              this.bellPopover.classList.add('hidden');
+              actions.onOpenAccount('friends');
+            },
+          },
+        })
+      ),
+      this.bellList
+    );
+    this.bellBtn = el(
+      'button',
+      {
+        type: 'button',
+        className:
+          'relative px-2.5 py-1.5 rounded-lg bg-[#0b1824] hover:bg-[#13283d] border border-slate-700 text-xs text-slate-100 transition cursor-pointer',
+        title: 'Notificações de amizade e convites',
+        attrs: { 'aria-label': 'Notificações' },
+        on: {
+          click: (e) => {
+            e.stopPropagation();
+            this.bellPopover.classList.toggle('hidden');
+          },
+        },
+      },
+      el('span', { text: '🔔' }),
+      this.bellBadge
+    );
+    const bellWrapper = el('div', { className: 'relative' }, this.bellBtn, this.bellPopover);
+    document.addEventListener('pointerdown', (e) => {
+      if (this.bellPopover.classList.contains('hidden')) return;
+      if (e.target instanceof Node && bellWrapper.contains(e.target)) return;
+      this.bellPopover.classList.add('hidden');
+    });
+
     const header = el(
       'div',
       {
@@ -137,6 +203,7 @@ export class LobbyView {
       el(
         'div',
         { className: 'flex flex-wrap items-center gap-2' },
+        bellWrapper,
         this.friendsBtn,
         el('button', {
           type: 'button',
@@ -179,11 +246,95 @@ export class LobbyView {
   }
 
   setAccountState(state: AccountState, pendingCount: number): void {
+    this.accountState = state;
     if (state.profile && this.playerName === 'Comandante') {
       this.playerName = state.profile.displayName;
       if (this.panel === 'create' || this.panel === 'join') this.render();
     }
     this.friendsBtn.textContent = pendingCount > 0 ? `👥 Amigos (${pendingCount})` : '👥 Amigos';
+    this.renderNotifications();
+  }
+
+  private renderNotifications(): void {
+    clearChildren(this.bellList);
+    const state = this.accountState;
+    const incomingFriends =
+      state?.friends.filter((f) => f.status === 'pending' && f.direction === 'incoming') ?? [];
+    const invites = state?.invites ?? [];
+    const total = incomingFriends.length + invites.length;
+
+    if (total > 0) {
+      this.bellBadge.textContent = String(total);
+      this.bellBadge.classList.remove('hidden');
+      this.bellBtn.classList.add('border-amber-400');
+    } else {
+      this.bellBadge.classList.add('hidden');
+      this.bellBtn.classList.remove('border-amber-400');
+    }
+
+    if (total === 0) {
+      this.bellList.append(
+        el('div', { className: 'py-4 text-center text-xs text-slate-400', text: 'Nenhuma notificação.' })
+      );
+      return;
+    }
+
+    for (const inv of invites) {
+      this.bellList.append(
+        el(
+          'div',
+          { className: 'rounded-lg bg-sky-950/60 border border-sky-400/50 p-2 space-y-1.5' },
+          el('div', { className: 'text-[11px] font-bold text-sky-100', text: `🎮 ${inv.fromDisplayName} convidou (${inv.roomCode})` }),
+          el(
+            'div',
+            { className: 'flex gap-1.5' },
+            el('button', {
+              type: 'button',
+              className: 'flex-1 py-1 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 text-[10px] font-extrabold cursor-pointer',
+              text: 'Entrar',
+              on: {
+                click: () => {
+                  this.bellPopover.classList.add('hidden');
+                  this.actions.onJoinInvite(inv.roomCode);
+                },
+              },
+            }),
+            el('button', {
+              type: 'button',
+              className: 'px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold cursor-pointer',
+              text: 'Recusar',
+              on: { click: () => this.actions.onDismissInvite(inv.id) },
+            })
+          )
+        )
+      );
+    }
+
+    for (const req of incomingFriends) {
+      this.bellList.append(
+        el(
+          'div',
+          { className: 'rounded-lg bg-[#08121c] border border-amber-500/45 p-2 space-y-1.5' },
+          el('div', { className: 'text-[11px] font-bold text-amber-100', text: `👤 ${req.displayName} (@${req.username})` }),
+          el(
+            'div',
+            { className: 'flex gap-1.5' },
+            el('button', {
+              type: 'button',
+              className: 'flex-1 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-extrabold cursor-pointer',
+              text: 'Aceitar',
+              on: { click: () => this.actions.onRespondFriendRequest(req.friendshipId, true) },
+            }),
+            el('button', {
+              type: 'button',
+              className: 'px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold cursor-pointer',
+              text: 'Recusar',
+              on: { click: () => this.actions.onRespondFriendRequest(req.friendshipId, false) },
+            })
+          )
+        )
+      );
+    }
   }
 
   prefillJoinRoom(code: string): void {
