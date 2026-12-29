@@ -15,6 +15,7 @@ import { BrowserUpdateGuard } from '@/infrastructure/net/update-guard';
 import { CryptoRng } from '@/infrastructure/rng/crypto-rng';
 import { BrowserStorage } from '@/infrastructure/storage/browser-storage';
 import { AppController, type ActiveRoomHandle } from '@/presentation/app/app-controller';
+import { Map2DRenderer } from '@/presentation/map2d/map2d-renderer';
 import type { PlayerId } from '@/domain/model/ids';
 
 const LAST_HOST_ROOM_KEY = 'war:last-host-room';
@@ -62,7 +63,7 @@ function bootstrap(): void {
         const { Map3DRenderer } = await import('@/presentation/map3d/map3d-renderer');
         return new Map3DRenderer();
       }
-      const { Map2DRenderer } = await import('@/presentation/map2d/map2d-renderer');
+      // Statically bundled so the 2D fallback never fails with stale-chunk errors after a deploy.
       return new Map2DRenderer();
     },
     async createOnlineHostRoom({ roomCode, playerName, color, rules }): Promise<ActiveRoomHandle> {
@@ -258,6 +259,22 @@ function bootstrap(): void {
   });
 
   controller.start();
+
+  // Warm dynamic chunks during idle time so live Vercel deploys never break an active session.
+  const warmupChunks = () => {
+    void import('@/infrastructure/net/peerjs-transport').catch(() => undefined);
+    if (detectWebGL2()) {
+      void import('@/presentation/map3d/map3d-renderer').catch(() => undefined);
+    }
+  };
+  const winWithIdle = window as Window & {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+  };
+  if (typeof winWithIdle.requestIdleCallback === 'function') {
+    winWithIdle.requestIdleCallback(warmupChunks, { timeout: 3000 });
+  } else {
+    window.setTimeout(warmupChunks, 1500);
+  }
 }
 
 bootstrap();

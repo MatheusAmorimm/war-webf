@@ -19,6 +19,7 @@ import type {
 import { parseServerEnvelope, wrapEnvelope } from '@/application/protocol/schemas';
 
 const HEARTBEAT_INTERVAL_MS = 5000;
+const HEARTBEAT_TIMEOUT_MS = 15_000;
 
 export interface ClientSessionSnapshot {
   readonly status: TransportStatus;
@@ -65,6 +66,7 @@ export class ClientSession {
   private readonly spectate: boolean;
 
   private seq = 0;
+  private lastActivityAt: number | null = null;
   private heartbeatTimer: TimerHandle | null = null;
   private readonly listeners = new Set<(state: ClientSessionSnapshot) => void>();
   private readonly unsubscribers: Unsubscribe[] = [];
@@ -129,10 +131,26 @@ export class ClientSession {
     this.stopHeartbeat();
     const tick = () => {
       if (this.state.status !== 'open') return;
+      if (
+        this.lastActivityAt !== null &&
+        this.clock.now() - this.lastActivityAt >= HEARTBEAT_TIMEOUT_MS
+      ) {
+        this.stopHeartbeat();
+        this.emit({ status: 'connecting' });
+        this.transport.reconnect?.();
+        return;
+      }
       this.send({ type: 'ping', t: this.clock.now() });
       this.heartbeatTimer = this.clock.setTimeout(tick, HEARTBEAT_INTERVAL_MS);
     };
     this.heartbeatTimer = this.clock.setTimeout(tick, HEARTBEAT_INTERVAL_MS);
+  }
+
+  requestReconnect(): void {
+    this.stopHeartbeat();
+    this.lastActivityAt = this.clock.now();
+    this.emit({ status: 'connecting', lastError: null });
+    this.transport.reconnect?.();
   }
 
   private stopHeartbeat(): void {
@@ -144,6 +162,7 @@ export class ClientSession {
 
   private handleStatus(status: TransportStatus, detail?: string): void {
     if (status === 'open') {
+      this.lastActivityAt = this.clock.now();
       this.emit({ status, lastError: null });
       this.send({
         type: 'hello',
@@ -164,6 +183,7 @@ export class ClientSession {
   }
 
   private handleRawMessage(raw: unknown): void {
+    this.lastActivityAt = this.clock.now();
     const parsed = parseServerEnvelope(raw);
     if (!parsed.ok) {
       this.emit({

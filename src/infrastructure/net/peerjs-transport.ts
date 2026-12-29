@@ -11,7 +11,10 @@ import { DEFAULT_STUN_SERVERS } from './ice-config';
 const SIGNALING_PING_INTERVAL_MS = 5_000;
 const HOST_READY_TIMEOUT_MS = 12_000;
 const HOST_RECONNECT_DELAYS_MS = [1_000, 2_000, 4_000, 6_000] as const;
-const CLIENT_RETRY_DELAYS_MS = [1_200, 2_000, 3_000] as const; // up to 4 total attempts
+const CLIENT_INITIAL_RETRY_DELAYS_MS = [1_200, 2_000, 3_000] as const; // up to 4 total attempts
+const CLIENT_MIDGAME_RETRY_DELAYS_MS = [
+  1_200, 2_000, 3_000, 5_000, 7_000, 10_000, 10_000, 10_000,
+] as const; // up to 9 attempts after a live drop
 const CLIENT_OPEN_TIMEOUT_MS = 7_000;
 
 const RECOVERABLE_PEER_ERRORS = new Set([
@@ -200,8 +203,9 @@ export class PeerJsHostTransport implements AuthorityTransportPort {
 }
 
 export class PeerJsClientTransport implements ClientTransportPort {
-  private readonly peer: Peer;
+  private peer: Peer;
   private readonly hostPeerId: string;
+  private readonly iceServers: readonly RTCIceServer[];
   private conn: DataConnection | null = null;
   private status: TransportStatus = 'connecting';
   private lastDetail: string | undefined;
@@ -213,49 +217,84 @@ export class PeerJsClientTransport implements ClientTransportPort {
   private readonly messageHandlers = new Set<(raw: unknown) => void>();
   private readonly statusHandlers = new Set<(status: TransportStatus, detail?: string) => void>();
 
+  private readonly onOnline = () => {
+    if (this.openedOnce && !this.closed && !this.conn?.open) {
+      this.reconnect();
+    }
+  };
+
+  private readonly onVisibilityChange = () => {
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      this.openedOnce &&
+      !this.closed &&
+      !this.conn?.open
+    ) {
+      this.reconnect();
+    }
+  };
+
   constructor(roomCode: string, iceServers: readonly RTCIceServer[] = DEFAULT_STUN_SERVERS) {
     this.hostPeerId = buildHostPeerId(roomCode);
-    this.peer = new Peer({
+    this.iceServers = [...iceServers];
+    this.peer = this.createClientPeer();
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.onOnline);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
+  }
+
+  private createClientPeer(): Peer {
+    const peer = new Peer({
       pingInterval: SIGNALING_PING_INTERVAL_MS,
-      config: { iceServers: [...iceServers] },
+      config: { iceServers: [...this.iceServers] },
     });
 
-    this.peer.on('open', () => {
-      if (this.closed) return;
-      if (!this.openedOnce) {
+    peer.on('open', () => {
+      if (this.closed || this.peer !== peer) return;
+      if (!this.conn?.open) {
         this.connectToHost();
       }
     });
 
-    this.peer.on('disconnected', () => {
-      if (!this.closed && !this.peer.destroyed) {
-        try {
-          this.peer.reconnect();
-        } catch {
-          // Ignore synchronous reconnect failures while browser switches network.
-        }
+    peer.on('disconnected', () => {
+      if (this.closed || this.peer !== peer || peer.destroyed) return;
+      try {
+        peer.reconnect();
+      } catch {
+        // Ignore synchronous reconnect failures while browser switches network.
       }
     });
 
-    this.peer.on('error', (err) => {
-      if (this.closed) return;
-      if (!this.openedOnce && err.type === 'peer-unavailable') {
+    peer.on('error', (err) => {
+      if (this.closed || this.peer !== peer) return;
+      if (err.type === 'peer-unavailable') {
         this.scheduleRetryOrFail('peer-unavailable');
         return;
       }
-      if (this.openedOnce && RECOVERABLE_PEER_ERRORS.has(err.type)) {
+      if (RECOVERABLE_PEER_ERRORS.has(err.type)) {
+        if (this.openedOnce) {
+          this.scheduleRetryOrFail(err.type);
+          return;
+        }
         try {
-          if (this.peer.disconnected && !this.peer.destroyed) {
-            this.peer.reconnect();
+          if (peer.disconnected && !peer.destroyed) {
+            peer.reconnect();
           }
         } catch {
-          // Ignore recoverable signaling error while DataChannel stays alive.
+          // Ignore recoverable signaling error while retrying.
         }
         return;
       }
       this.clearTimers();
       this.setStatus('error', err.type);
     });
+
+    return peer;
   }
 
   private clearOpenTimer(): void {
@@ -278,8 +317,22 @@ export class PeerJsClientTransport implements ClientTransportPort {
   }
 
   private connectToHost(): void {
-    if (this.closed || this.peer.destroyed) return;
+    if (this.closed) return;
     this.clearOpenTimer();
+
+    if (this.peer.destroyed) {
+      this.peer = this.createClientPeer();
+      return;
+    }
+    if (this.peer.disconnected) {
+      try {
+        this.peer.reconnect();
+      } catch {
+        this.scheduleRetryOrFail('network');
+        return;
+      }
+      return;
+    }
 
     if (this.conn) {
       try {
@@ -303,6 +356,7 @@ export class PeerJsClientTransport implements ClientTransportPort {
     conn.on('open', () => {
       if (this.closed || this.conn !== conn) return;
       this.clearTimers();
+      this.retryCount = 0;
       this.openedOnce = true;
       this.setStatus('open');
     });
@@ -316,19 +370,19 @@ export class PeerJsClientTransport implements ClientTransportPort {
 
     conn.on('close', () => {
       if (this.closed || this.conn !== conn) return;
-      if (!this.openedOnce) return;
-      this.clearTimers();
-      this.setStatus('closed');
+      this.conn = null;
+      if (this.openedOnce) {
+        this.setStatus('connecting');
+        this.scheduleRetryOrFail('connection-closed');
+      }
     });
 
     conn.on('error', (err) => {
       if (this.closed || this.conn !== conn) return;
-      if (!this.openedOnce) {
-        this.scheduleRetryOrFail(err.message || 'webrtc');
-        return;
+      if (this.openedOnce) {
+        this.setStatus('connecting');
       }
-      this.clearTimers();
-      this.setStatus('error', err.message);
+      this.scheduleRetryOrFail(err.message || 'webrtc');
     });
   }
 
@@ -337,7 +391,10 @@ export class PeerJsClientTransport implements ClientTransportPort {
     this.clearOpenTimer();
     if (this.retryTimer !== null) return;
 
-    const delay = CLIENT_RETRY_DELAYS_MS[this.retryCount];
+    const delays = this.openedOnce
+      ? CLIENT_MIDGAME_RETRY_DELAYS_MS
+      : CLIENT_INITIAL_RETRY_DELAYS_MS;
+    const delay = delays[this.retryCount];
     if (delay === undefined || typeof window === 'undefined') {
       this.clearTimers();
       this.setStatus('error', reason);
@@ -349,6 +406,28 @@ export class PeerJsClientTransport implements ClientTransportPort {
       this.retryTimer = null;
       this.connectToHost();
     }, delay);
+  }
+
+  reconnect(): void {
+    if (this.closed) return;
+    this.clearTimers();
+    this.retryCount = 0;
+    this.setStatus('connecting');
+    if (this.peer.destroyed) {
+      this.peer = this.createClientPeer();
+      return;
+    }
+    if (this.peer.disconnected) {
+      try {
+        this.peer.reconnect();
+        return;
+      } catch {
+        this.peer.destroy();
+        this.peer = this.createClientPeer();
+        return;
+      }
+    }
+    this.connectToHost();
   }
 
   private setStatus(status: TransportStatus, detail?: string): void {
@@ -379,6 +458,12 @@ export class PeerJsClientTransport implements ClientTransportPort {
   close(): void {
     this.closed = true;
     this.clearTimers();
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.onOnline);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    }
     this.conn?.close();
     this.conn = null;
     this.peer.destroy();

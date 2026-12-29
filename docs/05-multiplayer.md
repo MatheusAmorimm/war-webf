@@ -24,6 +24,8 @@
 - O autoritativo associa `sessionToken → seatId (PlayerId)`. O **peer id** do WebRTC é descartável e **não** identifica jogador.
 - Toda mensagem recebida é atribuída ao `seatId` da conexão. Campos `playerId` no payload são **ignorados**.
 - Reconectar com o mesmo token recupera o assento (RN-72). Token nunca é enviado a outros jogadores.
+- O cliente mantém heartbeat a cada 5 s com *watchdog* de 15 s (aciona reconexão automática se a conexão ficar muda), além de reconexão automática em queda de DataChannel, retorno de rede (`online`) e volta para a aba (`visibilitychange`).
+- Em partida já iniciada, se o token local foi perdido (limpeza de cache / outro aparelho), o autoritativo permite recuperar **exclusivamente** um assento humano desconectado ou inativo (> 20 s sem atividade) com nome exato e único, reassociando o novo token com segurança.
 
 ## 3. Envelope e versão
 

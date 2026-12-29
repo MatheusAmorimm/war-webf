@@ -240,7 +240,7 @@ aguardar `disconnectGraceSec` (padrão 60 s); depois o autoritativo **joga por e
 (reforços restantes distribuídos pelo bot conservador; ocupação pendente usa o mínimo).
 
 **RN-72 — Reconexão.** O jogador é identificado por um **token secreto de sessão** (não pelo peer id). Recarregar a página
-com o mesmo token recupera seu assento, cor, cartas e objetivo.
+com o mesmo token recupera seu assento, cor, cartas e objetivo. Caso o jogador perca o armazenamento local (ex.: aba anônima ou troca de dispositivo) durante uma partida em andamento, pode recuperar seu assento informando o **mesmo nome exato** somente se o assento estiver desconectado/inativo e não houver duplicidade de nome — assentos ativos nunca podem ser tomados.
 
 **RN-73 — Chat.** Disponível a qualquer momento para jogadores da sala; mensagem ≤ 120 caracteres, texto puro, com limite de taxa.
 

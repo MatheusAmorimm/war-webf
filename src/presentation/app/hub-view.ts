@@ -1,12 +1,21 @@
 import { ACHIEVEMENT_CATALOG } from '@/application/account/achievements';
 import type { AccountState } from '@/application/ports/account-port';
+import type { ArmyColor } from '@/domain/model/rules';
 import type { AccountModalTab } from '@/presentation/components/account-modal';
 import { clearChildren, copyToClipboard, el } from '@/presentation/ui/dom';
+
+export interface SavedGuestRoom {
+  readonly roomCode: string;
+  readonly playerName: string;
+  readonly color: ArmyColor;
+}
 
 export interface HubViewActions {
   onPlay(): void;
   onOpenAccountTab(tab: AccountModalTab): void;
   onResumeSaved(roomCode: string): void;
+  onReconnectGuest(room: SavedGuestRoom): void;
+  onDismissGuestReconnect(): void;
   onJoinInvite(roomCode: string): void;
   onDismissInvite(inviteId: string): void;
   onSwitchAccount(): void;
@@ -23,6 +32,7 @@ export class HubView {
 
   private accountState: AccountState | null = null;
   private savedRoomCode: string | null = null;
+  private savedGuestRoom: SavedGuestRoom | null = null;
 
   constructor(actions: HubViewActions) {
     this.actions = actions;
@@ -122,6 +132,11 @@ export class HubView {
     this.render();
   }
 
+  setSavedGuestRoom(room: SavedGuestRoom | null): void {
+    this.savedGuestRoom = room;
+    this.render();
+  }
+
   private render(): void {
     clearChildren(this.contentEl);
     const state = this.accountState;
@@ -157,6 +172,42 @@ export class HubView {
             text: 'Retomar Partida',
             on: { click: () => this.actions.onResumeSaved(code) },
           })
+        )
+      );
+    }
+
+    // Reconnect guest room banner (for players who dropped or closed the tab mid-game)
+    if (this.savedGuestRoom && this.savedGuestRoom.roomCode !== this.savedRoomCode) {
+      const guestRoom = this.savedGuestRoom;
+      this.contentEl.append(
+        el(
+          'div',
+          {
+            className:
+              'flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-950/60 border border-sky-400/60 p-3.5',
+          },
+          el('div', {
+            className: 'text-xs sm:text-sm text-sky-100 font-semibold',
+            text: `🔄 Partida online recente encontrada (Sala ${guestRoom.roomCode} • ${guestRoom.playerName}).`,
+          }),
+          el(
+            'div',
+            { className: 'flex items-center gap-2' },
+            el('button', {
+              type: 'button',
+              className:
+                'px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs cursor-pointer',
+              text: 'Reconectar',
+              on: { click: () => this.actions.onReconnectGuest(guestRoom) },
+            }),
+            el('button', {
+              type: 'button',
+              className:
+                'px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer',
+              text: 'Descartar',
+              on: { click: () => this.actions.onDismissGuestReconnect() },
+            })
+          )
         )
       );
     }

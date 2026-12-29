@@ -15,6 +15,7 @@ export interface ClientTransportPort {
   send(message: unknown): void;
   onMessage(handler: (raw: unknown) => void): Unsubscribe;
   onStatusChange(handler: (status: TransportStatus, detail?: string) => void): Unsubscribe;
+  reconnect?(): void;
   close(): void;
 }
 

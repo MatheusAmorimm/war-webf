@@ -28,10 +28,12 @@ import {
   addHumanSeat,
   areAllHumansReady,
   createLobbyState,
+  rebindSeatSessionToken,
   removeBotSeat,
   selectSeatColor,
   setLobbyStage,
   toPublicLobbyState,
+  touchSeatLastSeen,
   updateSeatConnection,
   updateSeatName,
   updateSeatReady,
@@ -43,6 +45,7 @@ const MAX_EVENT_LOG = 250;
 const MAX_CHAT_HISTORY = 100;
 const DEFAULT_DISCONNECT_GRACE_SEC = 60;
 const DEFAULT_BOT_DELAY_MS = 500;
+const STALE_SEAT_MS = 20_000;
 const COMMAND_RATE_LIMIT_PER_SEC = 20;
 const CHAT_RATE_LIMIT_PER_SEC = 1;
 
@@ -253,6 +256,10 @@ export class GameAuthority {
 
   private handleMessage(connId: ConnectionId, msg: ClientMessage): void {
     if (msg.type === 'ping') {
+      const pingSeatId = this.connToSeat.get(connId);
+      if (pingSeatId) {
+        this.lobby = touchSeatLastSeen(this.lobby, pingSeatId, this.clock.now());
+      }
       this.sendToConn(connId, { type: 'pong', t: msg.t });
       return;
     }
@@ -274,6 +281,7 @@ export class GameAuthority {
 
     const seat = this.lobby.seats.find((s) => s.id === seatId);
     if (!seat) return;
+    this.lobby = touchSeatLastSeen(this.lobby, seatId, this.clock.now());
 
     switch (msg.type) {
       case 'lobby.setReady':
@@ -428,44 +436,42 @@ export class GameAuthority {
       return;
     }
 
-    // RN-72: Reconnect existing human seat by secret sessionToken.
-    const existing = this.lobby.seats.find(
+    // RN-72: Reconnect existing human seat by secret sessionToken (primary path).
+    const existingByToken = this.lobby.seats.find(
       (s) => s.kind === 'human' && s.sessionToken === msg.sessionToken
     );
-    if (existing) {
-      const oldConn = this.seatToConn.get(existing.id);
-      if (oldConn && oldConn !== connId) {
-        this.connToSeat.delete(oldConn);
-      }
-      this.connToSeat.set(connId, existing.id);
-      this.seatToConn.set(existing.id, connId);
-      this.lobby = updateSeatConnection(this.lobby, existing.id, true, this.clock.now());
-      if (!this.lobby.started && existing.name !== msg.name) {
-        this.lobby = updateSeatName(this.lobby, existing.id, msg.name);
-      }
-
-      const snapshot = this.gameState
-        ? toPlayerView(this.gameState, existing.id, this.turnDeadlineAt)
-        : null;
-      this.sendToConn(connId, {
-        type: 'welcome',
-        seatId: existing.id,
-        lobby: toPublicLobbyState(this.lobby),
-        snapshot,
-      });
-      this.broadcastPresence();
-      if (!this.lobby.started) {
-        this.broadcastLobbyState();
-      }
-      this.scheduleAutomation();
+    if (existingByToken) {
+      this.reattachSeatConnection(connId, existingByToken.id, msg.name);
       return;
     }
 
+    // RN-72 fallback: if a started match lost local storage/sessionToken (e.g. incognito or new device),
+    // safely rebind ONLY a disconnected/stale seat with a unique exact name match.
     if (this.lobby.started) {
+      const normalizedName = msg.name.trim().toLowerCase();
+      const now = this.clock.now();
+      const candidates = normalizedName
+        ? this.lobby.seats.filter(
+            (s) =>
+              s.kind === 'human' &&
+              s.name.trim().toLowerCase() === normalizedName &&
+              (!s.connected || now - s.lastSeen >= STALE_SEAT_MS)
+          )
+        : [];
+      if (candidates.length === 1) {
+        const seat = candidates[0];
+        if (seat) {
+          this.lobby = rebindSeatSessionToken(this.lobby, seat.id, msg.sessionToken, now);
+          this.reattachSeatConnection(connId, seat.id, msg.name);
+          this.persistAutosave();
+          return;
+        }
+      }
       this.sendToConn(connId, {
         type: 'error',
         code: 'GAME_ALREADY_STARTED',
-        message: 'Esta partida já está em andamento.',
+        message:
+          'Esta partida já está em andamento. Para reconectar de outro navegador/aparelho, use exatamente o mesmo nome.',
       });
       return;
     }
@@ -498,6 +504,36 @@ export class GameAuthority {
     this.broadcastLobbyState();
     this.broadcastPresence();
     this.persistAutosave();
+  }
+
+  private reattachSeatConnection(connId: ConnectionId, seatId: PlayerId, incomingName: string): void {
+    const existing = this.lobby.seats.find((s) => s.id === seatId);
+    if (!existing) return;
+    const oldConn = this.seatToConn.get(seatId);
+    if (oldConn && oldConn !== connId) {
+      this.connToSeat.delete(oldConn);
+    }
+    this.connToSeat.set(connId, seatId);
+    this.seatToConn.set(seatId, connId);
+    this.lobby = updateSeatConnection(this.lobby, seatId, true, this.clock.now());
+    if (!this.lobby.started && existing.name !== incomingName) {
+      this.lobby = updateSeatName(this.lobby, seatId, incomingName);
+    }
+
+    const snapshot = this.gameState
+      ? toPlayerView(this.gameState, seatId, this.turnDeadlineAt)
+      : null;
+    this.sendToConn(connId, {
+      type: 'welcome',
+      seatId,
+      lobby: toPublicLobbyState(this.lobby),
+      snapshot,
+    });
+    this.broadcastPresence();
+    if (!this.lobby.started) {
+      this.broadcastLobbyState();
+    }
+    this.scheduleAutomation();
   }
 
   private handleDisconnect(connId: ConnectionId): void {

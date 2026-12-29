@@ -168,6 +168,33 @@ export function updateSeatName(
   };
 }
 
+export function touchSeatLastSeen(
+  lobby: LobbyManagerState,
+  seatId: PlayerId,
+  now: number
+): LobbyManagerState {
+  return {
+    ...lobby,
+    seats: lobby.seats.map((s) =>
+      s.id === seatId ? { ...s, connected: true, lastSeen: now } : s
+    ),
+  };
+}
+
+export function rebindSeatSessionToken(
+  lobby: LobbyManagerState,
+  seatId: PlayerId,
+  sessionToken: string,
+  now: number
+): LobbyManagerState {
+  return {
+    ...lobby,
+    seats: lobby.seats.map((s) =>
+      s.id === seatId ? { ...s, sessionToken, connected: true, lastSeen: now } : s
+    ),
+  };
+}
+
 // Reassigns a human seat's empire color. Fails if another human holds it; swaps with a bot seamlessly.
 export function selectSeatColor(
   lobby: LobbyManagerState,

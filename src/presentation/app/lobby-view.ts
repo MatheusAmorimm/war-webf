@@ -1,4 +1,5 @@
 import type { AccountState } from '@/application/ports/account-port';
+import type { SavedGuestRoom } from './hub-view';
 import type { AccountModalTab } from '@/presentation/components/account-modal';
 import type { BotDifficulty } from '@/application/bots/bot-strategy';
 import {
@@ -40,6 +41,8 @@ export interface LobbyViewActions {
     spectate: boolean;
   }): void;
   onResumeSaved(roomCode: string): void;
+  onReconnectGuest(room: SavedGuestRoom): void;
+  onDismissGuestReconnect(): void;
   onStartLocal(params: { players: readonly LocalPlayerConfig[]; rules: Partial<GameRules> }): void;
   onCopyCode(code: string): void;
   onCopyInviteLink(code: string): void;
@@ -76,6 +79,7 @@ export class LobbyView {
 
   private panel: LobbyPanel = 'menu';
   private savedRoomCode: string | null = null;
+  private savedGuestRoom: SavedGuestRoom | null = null;
   private waitingLobby: LobbyState | null = null;
   private mySeatId: PlayerId | null = null;
   private isHost = false;
@@ -169,6 +173,11 @@ export class LobbyView {
     if (this.panel === 'menu') this.render();
   }
 
+  setSavedGuestRoom(room: SavedGuestRoom | null): void {
+    this.savedGuestRoom = room;
+    if (this.panel === 'menu') this.render();
+  }
+
   setAccountState(state: AccountState, pendingCount: number): void {
     if (state.profile && this.playerName === 'Comandante') {
       this.playerName = state.profile.displayName;
@@ -255,8 +264,45 @@ export class LobbyView {
         el('p', { className: 'text-xs text-slate-400 leading-relaxed', text: subtitle })
       );
 
+    const guestReconnectBanner =
+      this.savedGuestRoom && this.savedGuestRoom.roomCode !== this.savedRoomCode
+        ? (() => {
+            const guestRoom = this.savedGuestRoom;
+            return el(
+              'div',
+              {
+                className:
+                  'flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-950/60 border border-sky-400/60 p-3.5',
+              },
+              el('div', {
+                className: 'text-xs sm:text-sm text-sky-100',
+                text: `🔄 Partida online recente (Sala ${guestRoom.roomCode} • ${guestRoom.playerName}).`,
+              }),
+              el(
+                'div',
+                { className: 'flex items-center gap-2' },
+                el('button', {
+                  type: 'button',
+                  className:
+                    'px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs cursor-pointer',
+                  text: 'Reconectar',
+                  on: { click: () => this.actions.onReconnectGuest(guestRoom) },
+                }),
+                el('button', {
+                  type: 'button',
+                  className:
+                    'px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer',
+                  text: 'Descartar',
+                  on: { click: () => this.actions.onDismissGuestReconnect() },
+                })
+              )
+            );
+          })()
+        : null;
+
     this.contentEl.append(
       resumeBanner ?? '',
+      guestReconnectBanner ?? '',
       el(
         'div',
         { className: 'grid grid-cols-1 md:grid-cols-3 gap-4' },

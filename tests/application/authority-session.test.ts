@@ -217,5 +217,81 @@ describe('GameAuthority & ClientSession integration (M2)', () => {
     clock.advanceBy(30_000);
     expect(authority.getGameState()?.currentPlayerIndex).not.toBe(state.currentPlayerIndex);
   });
+
+  it('RN-72 fallback: allows recovering a disconnected seat by exact name with a new token, while protecting active seats', () => {
+    const { network, clock, authority, host, guest } = createSetup(23);
+    host.startGame();
+    const originalGuestSeat = guest.getSnapshot().seatId;
+
+    // Attempting to hijack Ana's actively connected seat with a new token must be rejected.
+    const hijackAttempt = new ClientSession({
+      roomCode: 'ABC123',
+      playerName: 'Ana',
+      preferredColor: 'green',
+      transport: network.connectClient('conn_hijack'),
+      clock,
+      storage: new MemoryStorage(),
+      rng: new SeededRng(404),
+    });
+    expect(hijackAttempt.getSnapshot().seatId).toBeNull();
+    expect(hijackAttempt.getSnapshot().lastError?.code).toBe('GAME_ALREADY_STARTED');
+    hijackAttempt.dispose();
+
+    // Guest drops and loses localStorage (new device / incognito -> fresh MemoryStorage).
+    guest.dispose();
+    const guestNewDevice = new ClientSession({
+      roomCode: 'ABC123',
+      playerName: 'beto', // case-insensitive exact match
+      preferredColor: 'orange',
+      transport: network.connectClient('conn_guest_new_device'),
+      clock,
+      storage: new MemoryStorage(),
+      rng: new SeededRng(505),
+    });
+
+    expect(guestNewDevice.getSnapshot().seatId).toBe(originalGuestSeat);
+    expect(guestNewDevice.getSnapshot().view?.version).toBe(0);
+    expect(authority.getPublicLobby().seats[1]?.connected).toBe(true);
+    guestNewDevice.dispose();
+  });
+
+  it('ClientSession heartbeat watchdog triggers transport.reconnect() after 15s of silence', () => {
+    const clock = new FakeClock();
+    let reconnectCalls = 0;
+    let statusCb: ((status: 'connecting' | 'open' | 'closed' | 'error') => void) | null = null;
+    const mockTransport = {
+      send: () => undefined,
+      onMessage: () => () => undefined,
+      onStatusChange: (cb: (status: 'connecting' | 'open' | 'closed' | 'error') => void) => {
+        statusCb = cb;
+        cb('open');
+        return () => undefined;
+      },
+      reconnect: () => {
+        reconnectCalls++;
+      },
+      close: () => undefined,
+    };
+
+    const session = new ClientSession({
+      roomCode: 'ABC123',
+      playerName: 'Ana',
+      preferredColor: 'blue',
+      transport: mockTransport,
+      clock,
+      storage: new MemoryStorage(),
+      rng: new SeededRng(77),
+    });
+    expect(statusCb).not.toBeNull();
+
+    // Advance 3 x 5s heartbeat intervals without any incoming server message/pong.
+    clock.advanceBy(5_000);
+    clock.advanceBy(5_000);
+    expect(reconnectCalls).toBe(0);
+    clock.advanceBy(5_000);
+    expect(reconnectCalls).toBe(1);
+    expect(session.getSnapshot().status).toBe('connecting');
+    session.dispose();
+  });
 });
 

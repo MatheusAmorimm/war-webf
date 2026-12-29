@@ -24,7 +24,7 @@ import { accumulateMatchStats, createEmptyMatchStats } from '@/presentation/stor
 import { copyToClipboard, el, generateRoomCode } from '@/presentation/ui/dom';
 import { AuthView } from './auth-view';
 import { GameView } from './game-view';
-import { HubView } from './hub-view';
+import { HubView, type SavedGuestRoom } from './hub-view';
 import { LobbyView, type LocalPlayerConfig } from './lobby-view';
 
 export type MapMode = '3d' | '2d';
@@ -70,6 +70,18 @@ const DEFAULT_TITLE = 'WAR Tático — Multiplayer Online';
 const COLORBLIND_PREF_KEY = 'war:pref:colorblind';
 const MUSIC_VOL_PREF_KEY = 'war:pref:musicVol';
 const SFX_VOL_PREF_KEY = 'war:pref:sfxVol';
+const LAST_JOINED_ROOM_KEY = 'war:last-joined-room';
+const SAVED_GUEST_ROOM_TTL_MS = 6 * 60 * 60 * 1000;
+const FATAL_JOIN_ERRORS = new Set([
+  'GAME_ALREADY_STARTED',
+  'ROOM_FULL',
+  'WRONG_ROOM',
+  'TRANSPORT_ERROR',
+]);
+
+interface StoredGuestRoom extends SavedGuestRoom {
+  readonly savedAt: number;
+}
 
 function readStoredVolume(raw: string | null, fallback: number): number {
   if (raw === null) return fallback;
@@ -112,6 +124,7 @@ export class AppController {
   private readonly pendingAudioTimers = new Set<number>();
   private colorblindMode = false;
   private updateBannerEl: HTMLElement | null = null;
+  private reconnectBannerEl: HTMLElement | null = null;
 
   constructor(root: HTMLElement, deps: AppRuntimeDeps) {
     this.root = root;
@@ -158,7 +171,7 @@ export class AppController {
 
     this.hubView = new HubView({
       onPlay: () => {
-        this.lobbyView.setSavedRoomCode(this.deps.findSavedRoomCode());
+        this.syncSavedRoomBanners();
         this.lobbyView.showMenu();
         this.setScreen('lobby');
       },
@@ -166,6 +179,19 @@ export class AppController {
       onResumeSaved: (code) => {
         this.setScreen('lobby');
         void this.handleResumeSaved(code);
+      },
+      onReconnectGuest: (room) => {
+        this.setScreen('lobby');
+        void this.handleJoinOnline({
+          roomCode: room.roomCode,
+          name: room.playerName,
+          color: room.color,
+          spectate: false,
+        });
+      },
+      onDismissGuestReconnect: () => {
+        this.clearSavedGuestRoom();
+        this.syncSavedRoomBanners();
       },
       onJoinInvite: (code) => {
         this.lobbyView.prefillJoinRoom(code);
@@ -180,6 +206,17 @@ export class AppController {
       onCreateOnline: (p) => void this.handleCreateOnline(p),
       onJoinOnline: (p) => void this.handleJoinOnline(p),
       onResumeSaved: (code) => void this.handleResumeSaved(code),
+      onReconnectGuest: (room) =>
+        void this.handleJoinOnline({
+          roomCode: room.roomCode,
+          name: room.playerName,
+          color: room.color,
+          spectate: false,
+        }),
+      onDismissGuestReconnect: () => {
+        this.clearSavedGuestRoom();
+        this.syncSavedRoomBanners();
+      },
       onStartLocal: (p) => this.handleStartLocal(p),
       onCopyCode: (code) => void this.handleCopyCode(code),
       onCopyInviteLink: (code) => void this.handleCopyInviteLink(code),
@@ -195,7 +232,7 @@ export class AppController {
       onLeaveOnline: () => this.exitToLobby(),
       onOpenAccount: (tab) => this.accountModal.open(tab),
       onBackToHub: () => {
-        this.hubView.setSavedRoomCode(this.deps.findSavedRoomCode());
+        this.syncSavedRoomBanners();
         this.setScreen('hub');
       },
     });
@@ -464,9 +501,7 @@ export class AppController {
   }
 
   start(): void {
-    const saved = this.deps.findSavedRoomCode();
-    this.lobbyView.setSavedRoomCode(saved);
-    this.hubView.setSavedRoomCode(saved);
+    this.syncSavedRoomBanners();
 
     // Security: capture ?room=XXXXXX in memory and immediately strip it from the browser URL.
     const params = new URLSearchParams(window.location.search);
@@ -556,6 +591,85 @@ export class AppController {
   private hideUpdateBanner(): void {
     this.updateBannerEl?.remove();
     this.updateBannerEl = null;
+  }
+
+  private showReconnectBanner(): void {
+    if (this.reconnectBannerEl) return;
+    const banner = el(
+      'div',
+      {
+        className:
+          'fixed top-16 left-1/2 -translate-x-1/2 z-[95] rounded-xl border border-amber-400/75 bg-[#0b1824]/95 px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3',
+      },
+      el('div', {
+        className: 'text-xs font-extrabold text-amber-200',
+        text: '📡 Conexão perdida — reconectando à sala…',
+      }),
+      el('button', {
+        type: 'button',
+        className:
+          'px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer shrink-0 transition',
+        text: 'Reconectar agora',
+        on: {
+          click: () => this.room?.primarySession.requestReconnect(),
+        },
+      })
+    );
+    this.reconnectBannerEl = banner;
+    this.root.appendChild(banner);
+  }
+
+  private hideReconnectBanner(): boolean {
+    if (!this.reconnectBannerEl) return false;
+    this.reconnectBannerEl.remove();
+    this.reconnectBannerEl = null;
+    return true;
+  }
+
+  private readSavedGuestRoom(): SavedGuestRoom | null {
+    const raw = this.deps.storage.getItem(LAST_JOINED_ROOM_KEY);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as Partial<StoredGuestRoom>;
+      if (
+        typeof parsed.roomCode !== 'string' ||
+        parsed.roomCode.length !== 6 ||
+        typeof parsed.playerName !== 'string' ||
+        !parsed.playerName.trim() ||
+        typeof parsed.color !== 'string' ||
+        typeof parsed.savedAt !== 'number' ||
+        Date.now() - parsed.savedAt > SAVED_GUEST_ROOM_TTL_MS
+      ) {
+        this.clearSavedGuestRoom();
+        return null;
+      }
+      return {
+        roomCode: parsed.roomCode.toUpperCase(),
+        playerName: parsed.playerName,
+        color: parsed.color as ArmyColor,
+      };
+    } catch {
+      this.clearSavedGuestRoom();
+      return null;
+    }
+  }
+
+  private persistSavedGuestRoom(room: SavedGuestRoom): void {
+    const payload: StoredGuestRoom = { ...room, savedAt: Date.now() };
+    this.deps.storage.setItem(LAST_JOINED_ROOM_KEY, JSON.stringify(payload));
+  }
+
+  private clearSavedGuestRoom(): void {
+    this.deps.storage.removeItem(LAST_JOINED_ROOM_KEY);
+  }
+
+  private syncSavedRoomBanners(): void {
+    const savedHost = this.deps.findSavedRoomCode();
+    const savedGuest = this.readSavedGuestRoom();
+    this.lobbyView.setSavedRoomCode(savedHost);
+    this.hubView.setSavedRoomCode(savedHost);
+    this.lobbyView.setSavedGuestRoom(savedGuest);
+    this.hubView.setSavedGuestRoom(savedGuest);
   }
 
   private async handleCreateOnline(params: {
@@ -682,6 +796,27 @@ export class AppController {
   }
 
   private handleSessionUpdate(snap: ClientSessionSnapshot): void {
+    if (this.inGameScreen && this.room && this.room.mode !== 'local') {
+      if (snap.status !== 'open') {
+        this.showReconnectBanner();
+      } else if (this.hideReconnectBanner()) {
+        this.modals.showToast('✅ Reconectado à partida!', 'success');
+      }
+    }
+
+    if (this.room?.mode === 'online-guest' && this.room.roomCode && snap.seatId) {
+      const mySeat =
+        snap.lobby?.seats.find((s) => s.id === snap.seatId) ??
+        snap.view?.players.find((p) => p.id === snap.seatId);
+      if (mySeat) {
+        this.persistSavedGuestRoom({
+          roomCode: this.room.roomCode,
+          playerName: mySeat.name,
+          color: mySeat.color,
+        });
+      }
+    }
+
     if (snap.lastError) {
       const errKey = `${snap.lastError.code}:${snap.lastError.message}`;
       if (errKey !== this.lastErrorSeen) {
@@ -696,7 +831,9 @@ export class AppController {
       }
     }
 
-    if (snap.status === 'error' && !this.inGameScreen && !snap.lobby) {
+    const fatalJoinErr =
+      snap.lastError !== null && FATAL_JOIN_ERRORS.has(snap.lastError.code);
+    if (!this.inGameScreen && !snap.lobby && (snap.status === 'error' || fatalJoinErr)) {
       this.lobbyView.setBusy(false);
       this.detachRoom();
       return;
@@ -717,6 +854,7 @@ export class AppController {
 
   private async enterGameScreen(): Promise<void> {
     this.inGameScreen = true;
+    this.lobbyView.setBusy(false);
     this.setScreen('game');
     this.hideUpdateBanner();
     this.deps.updateGuard?.notifyLockStateChanged();
@@ -765,11 +903,27 @@ export class AppController {
       this.refreshGameUI();
     } catch (error) {
       if (token !== this.mapMountToken || !this.inGameScreen) return;
+      const errText = String(error);
+      const isStaleChunk =
+        /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk/i.test(
+          errText
+        );
       if (mode === '3d') {
         console.warn('Falha ao iniciar mapa 3D, usando fallback 2D SVG:', error);
+        if (isStaleChunk) {
+          this.modals.showToast(
+            '⚠️ Nova versão publicada no servidor — usando mapa 2D para manter sua partida ativa.',
+            'info'
+          );
+        }
         await this.mountMap('2d');
       } else {
-        this.modals.showToast(`Erro ao carregar mapa: ${String(error)}`, 'error');
+        this.modals.showToast(
+          isStaleChunk
+            ? 'Nova versão publicada no servidor. Recarregue a página (Ctrl+F5) para carregar o mapa atualizado.'
+            : `Erro ao carregar mapa: ${errText}`,
+          'error'
+        );
       }
     }
   }
@@ -817,6 +971,7 @@ export class AppController {
     if (phaseChanged || turnChanged) {
       this.lastPhaseSeen = view.phase;
       if (view.phase === 'gameOver') {
+        this.clearSavedGuestRoom();
         this.deps.updateGuard?.notifyLockStateChanged();
       }
 
@@ -1193,6 +1348,8 @@ export class AppController {
     this.hasShownInitialObjective = false;
     this.lastPhaseSeen = null;
     this.detachRoom();
+    this.hideReconnectBanner();
+    this.clearSavedGuestRoom();
     this.mapRenderer?.dispose();
     this.mapRenderer = null;
     this.mapMounted = false;
@@ -1200,9 +1357,7 @@ export class AppController {
     this.inGameScreen = false;
     this.selectedTerritoryId = null;
     this.focusedContinentId = null;
-    const saved = this.deps.findSavedRoomCode();
-    this.lobbyView.setSavedRoomCode(saved);
-    this.hubView.setSavedRoomCode(saved);
+    this.syncSavedRoomBanners();
     this.lobbyView.showMenu();
     this.setScreen('hub');
     this.deps.updateGuard?.notifyLockStateChanged();
