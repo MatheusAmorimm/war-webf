@@ -64,7 +64,7 @@ interface Envelope<T> {
 | `command.rejected` | `{ seq, code, rule }` | Mostrar mensagem amigável |
 | `chat.message` | `{ from, text, at }` | |
 | `presence` | `{ seats: { seatId, connected, lastSeen }[] }` | Status online/offline |
-| `pong` | `{ t }` | |
+| `pong` | `{ t, turnRemainingMs? }` | Inclui ms restantes autoritativos da vez para ressincronização |
 | `error` | `{ code, message }` | Sala cheia, partida em andamento, versão incompatível |
 
 - Cliente detecta lacuna de versão (`fromVersion !== localVersion`) → envia `sync.request`.
@@ -112,7 +112,7 @@ Eventos também são filtrados: `CardDrawn { card }` vai completo só para o don
 - Heartbeat 5 s; conexão considerada caída após 15 s sem `ping`.
 - Vez de jogador desconectado → RN-70. Tempo de vez opcional → RN-71.
 - UI mostra presença (● online / ○ offline / ⏳ reconectando) ao lado de cada jogador.
-- Quando `rules.turnTimeLimitSec` está ativo (`RN-71`), `PlayerView.turnDeadlineAt` expõe o timestamp Unix (ms) de expiração da vez atual para a contagem regressiva na UI (sem acoplar relógio ao domínio).
+- Quando `rules.turnTimeLimitSec` está ativo (`RN-71`), o autoritativo envia `turnRemainingMs` (ms restantes relativos no instante do envio) tanto nas projeções `PlayerView` quanto em cada `pong` (heartbeat de 5 s). Cada cliente ancora o contador no próprio relógio local compensando metade do RTT (`rtt / 2`) e ressincroniza se houver desvio > 250 ms — tornando o cronômetro imune a relógios desajustados entre dispositivos. Se o host detectar tempo vencido ao receber `ping`, força o encerramento da vez automaticamente (proteção contra throttling de aba em segundo plano).
 - Espectadores (`spectate: true`) recebem `PlayerView` e eventos filtrados como `'spectator'`, e nunca são registrados em `connToSeat` (não podem enviar comandos).
 
 ## 9. Anti-trapaça mínima (mesmo entre amigos)

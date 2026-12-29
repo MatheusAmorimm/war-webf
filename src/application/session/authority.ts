@@ -260,7 +260,23 @@ export class GameAuthority {
       if (pingSeatId) {
         this.lobby = touchSeatLastSeen(this.lobby, pingSeatId, this.clock.now());
       }
-      this.sendToConn(connId, { type: 'pong', t: msg.t });
+      // Guard against background-tab timer throttling stalling an overdue human turn on the host.
+      if (
+        this.gameState &&
+        this.gameState.phase !== 'gameOver' &&
+        this.turnDeadlineAt !== null &&
+        this.clock.now() >= this.turnDeadlineAt
+      ) {
+        const current = this.gameState.players[this.gameState.currentPlayerIndex];
+        if (current && current.kind === 'human') {
+          this.handleTurnTimeout(current.id);
+        }
+      }
+      this.sendToConn(connId, {
+        type: 'pong',
+        t: msg.t,
+        turnRemainingMs: this.getTurnRemainingMs(),
+      });
       return;
     }
 
@@ -424,9 +440,7 @@ export class GameAuthority {
     // Spectator mode: read-only projection, never added to connToSeat (cannot send commands).
     if (msg.spectate === true) {
       this.spectatorConns.add(connId);
-      const snapshot = this.gameState
-        ? toPlayerView(this.gameState, 'spectator', this.turnDeadlineAt)
-        : null;
+      const snapshot = this.gameState ? this.buildPlayerView('spectator') : null;
       this.sendToConn(connId, {
         type: 'welcome',
         seatId: null,
@@ -520,9 +534,7 @@ export class GameAuthority {
       this.lobby = updateSeatName(this.lobby, seatId, incomingName);
     }
 
-    const snapshot = this.gameState
-      ? toPlayerView(this.gameState, seatId, this.turnDeadlineAt)
-      : null;
+    const snapshot = this.gameState ? this.buildPlayerView(seatId) : null;
     this.sendToConn(connId, {
       type: 'welcome',
       seatId,
@@ -605,7 +617,7 @@ export class GameAuthority {
       this.sendToConn(connId, {
         type: 'game.snapshot',
         version: this.gameState.version,
-        view: toPlayerView(this.gameState, seatId, this.turnDeadlineAt),
+        view: this.buildPlayerView(seatId),
       });
       return;
     }
@@ -699,7 +711,7 @@ export class GameAuthority {
       this.sendToConn(connId, {
         type: 'game.snapshot',
         version: this.gameState.version,
-        view: toPlayerView(this.gameState, seatId, this.turnDeadlineAt),
+        view: this.buildPlayerView(seatId),
       });
       return;
     }
@@ -711,7 +723,7 @@ export class GameAuthority {
       fromVersion: sinceVersion,
       toVersion: this.gameState.version,
       events: filterEventsForViewer(merged, seatId, revealAll),
-      view: toPlayerView(this.gameState, seatId, this.turnDeadlineAt),
+      view: this.buildPlayerView(seatId),
     });
   }
 
@@ -728,20 +740,37 @@ export class GameAuthority {
     this.broadcastMessage({ type: 'presence', seats });
   }
 
+  private getTurnRemainingMs(): number | null {
+    if (this.turnDeadlineAt === null) return null;
+    return Math.max(0, this.turnDeadlineAt - this.clock.now());
+  }
+
+  private buildPlayerView(viewer: PlayerId | 'spectator') {
+    if (!this.gameState) {
+      throw new Error('Cannot build PlayerView without an active game state.');
+    }
+    return toPlayerView(
+      this.gameState,
+      viewer,
+      this.turnDeadlineAt,
+      this.getTurnRemainingMs()
+    );
+  }
+
   private broadcastSnapshots(): void {
     if (!this.gameState) return;
     for (const [seatId, connId] of this.seatToConn.entries()) {
       this.sendToConn(connId, {
         type: 'game.snapshot',
         version: this.gameState.version,
-        view: toPlayerView(this.gameState, seatId, this.turnDeadlineAt),
+        view: this.buildPlayerView(seatId),
       });
     }
     for (const connId of this.spectatorConns) {
       this.sendToConn(connId, {
         type: 'game.snapshot',
         version: this.gameState.version,
-        view: toPlayerView(this.gameState, 'spectator', this.turnDeadlineAt),
+        view: this.buildPlayerView('spectator'),
       });
     }
   }
@@ -759,7 +788,7 @@ export class GameAuthority {
         fromVersion,
         toVersion,
         events: filterEventsForViewer(events, seatId, revealAll),
-        view: toPlayerView(this.gameState, seatId, this.turnDeadlineAt),
+        view: this.buildPlayerView(seatId),
       });
     }
     for (const connId of this.spectatorConns) {
@@ -768,7 +797,7 @@ export class GameAuthority {
         fromVersion,
         toVersion,
         events: filterEventsForViewer(events, 'spectator', revealAll),
-        view: toPlayerView(this.gameState, 'spectator', this.turnDeadlineAt),
+        view: this.buildPlayerView('spectator'),
       });
     }
   }

@@ -22,9 +22,13 @@ interface ScheduledTask {
 
 // Deterministic fake clock for fast, reliable session/bot tests.
 export class FakeClock implements ClockPort {
-  private currentTime = 0;
+  private currentTime: number;
   private nextId = 1;
   private tasks: ScheduledTask[] = [];
+
+  constructor(initialTime = 0) {
+    this.currentTime = initialTime;
+  }
 
   now(): number {
     return this.currentTime;

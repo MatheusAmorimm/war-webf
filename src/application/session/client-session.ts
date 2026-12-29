@@ -67,6 +67,7 @@ export class ClientSession {
 
   private seq = 0;
   private lastActivityAt: number | null = null;
+  private estimatedOneWayMs = 0;
   private heartbeatTimer: TimerHandle | null = null;
   private readonly listeners = new Set<(state: ClientSessionSnapshot) => void>();
   private readonly unsubscribers: Unsubscribe[] = [];
@@ -194,13 +195,31 @@ export class ClientSession {
     this.handleServerMessage(parsed.value);
   }
 
+  // RN-71: Anchor authority-provided relative remaining time to the client's local clock
+  // so inter-device clock skew never desynchronizes the turn countdown across players.
+  private anchorViewTimer(view: PlayerView | null): PlayerView | null {
+    if (!view) return null;
+    if (view.turnRemainingMs === null) {
+      return { ...view, turnDeadlineAt: null, turnRemainingMs: null };
+    }
+    if (typeof view.turnRemainingMs === 'number') {
+      const adjustedMs = Math.max(0, view.turnRemainingMs - this.estimatedOneWayMs);
+      return {
+        ...view,
+        turnDeadlineAt: this.clock.now() + adjustedMs,
+        turnRemainingMs: adjustedMs,
+      };
+    }
+    return view;
+  }
+
   private handleServerMessage(msg: ServerMessage): void {
     switch (msg.type) {
       case 'welcome':
         this.emit({
           seatId: msg.seatId,
           lobby: msg.lobby,
-          view: msg.snapshot,
+          view: this.anchorViewTimer(msg.snapshot),
           lastError: null,
         });
         return;
@@ -210,7 +229,7 @@ export class ClientSession {
         return;
 
       case 'game.snapshot':
-        this.emit({ view: msg.view, lastError: null });
+        this.emit({ view: this.anchorViewTimer(msg.view), lastError: null });
         return;
 
       case 'game.events': {
@@ -219,7 +238,7 @@ export class ClientSession {
           this.send({ type: 'sync.request', sinceVersion: localVersion });
         }
         this.emit({
-          view: msg.view,
+          view: this.anchorViewTimer(msg.view),
           lastEvents: msg.events,
           lastError: null,
         });
@@ -247,8 +266,34 @@ export class ClientSession {
         this.emit({ lastError: { code: msg.code, message: msg.message } });
         return;
 
-      case 'pong':
+      case 'pong': {
+        const rtt = Math.max(0, this.clock.now() - msg.t);
+        this.estimatedOneWayMs = Math.min(500, Math.round(rtt / 2));
+        if (this.state.view !== null && msg.turnRemainingMs !== undefined) {
+          const nextRemaining =
+            msg.turnRemainingMs === null
+              ? null
+              : Math.max(0, msg.turnRemainingMs - this.estimatedOneWayMs);
+          const nextDeadline = nextRemaining === null ? null : this.clock.now() + nextRemaining;
+          const curDeadline = this.state.view.turnDeadlineAt;
+          const nullChanged = (nextDeadline === null) !== (curDeadline === null);
+          const drifted =
+            nextDeadline !== null &&
+            curDeadline !== null &&
+            Math.abs(nextDeadline - curDeadline) > 250;
+          if (nullChanged || drifted) {
+            this.emit({
+              view: {
+                ...this.state.view,
+                turnDeadlineAt: nextDeadline,
+                turnRemainingMs: nextRemaining,
+              },
+              lastEvents: [],
+            });
+          }
+        }
         return;
+      }
     }
   }
 

@@ -125,6 +125,8 @@ export class AppController {
   private lastErrorSeen: string | null = null;
   private titleAlertTimer: number | null = null;
   private turnTimerInterval: number | null = null;
+  private lastTimerDeadlineAt: number | null = null;
+  private lastTimerTotalSec: number | null = null;
   private readonly pendingAudioTimers = new Set<number>();
   private colorblindMode = false;
   private updateBannerEl: HTMLElement | null = null;
@@ -1465,6 +1467,16 @@ export class AppController {
   }
 
   private syncTurnTimerDisplay(deadlineAt: number | null, totalSec: number | null): void {
+    if (
+      deadlineAt === this.lastTimerDeadlineAt &&
+      totalSec === this.lastTimerTotalSec &&
+      (deadlineAt === null || this.turnTimerInterval !== null)
+    ) {
+      return;
+    }
+    this.lastTimerDeadlineAt = deadlineAt;
+    this.lastTimerTotalSec = totalSec;
+
     if (this.turnTimerInterval !== null) {
       window.clearInterval(this.turnTimerInterval);
       this.turnTimerInterval = null;

@@ -117,6 +117,8 @@ export interface PlayerView {
   readonly winner: WinnerInfo | null;
   // RN-71: Optional authority-computed epoch ms deadline for the active human turn.
   readonly turnDeadlineAt: number | null;
+  // RN-71: Authoritative relative ms remaining at send time (immune to client clock skew).
+  readonly turnRemainingMs: number | null;
 }
 
 export type VisibleEvent =
@@ -176,6 +178,6 @@ export type ServerMessage =
     }
   | { readonly type: 'chat.message'; readonly message: ChatMessage }
   | { readonly type: 'presence'; readonly seats: readonly PresenceEntry[] }
-  | { readonly type: 'pong'; readonly t: number }
+  | { readonly type: 'pong'; readonly t: number; readonly turnRemainingMs?: number | null }
   | { readonly type: 'error'; readonly code: string; readonly message: string };
 

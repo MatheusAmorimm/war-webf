@@ -9,7 +9,8 @@ export type ViewerId = PlayerId | 'spectator';
 export function toPlayerView(
   state: GameState,
   viewer: ViewerId,
-  turnDeadlineAt: number | null = null
+  turnDeadlineAt: number | null = null,
+  turnRemainingMs: number | null = null
 ): PlayerView {
   const revealAll = state.winner !== null;
 
@@ -47,6 +48,7 @@ export function toPlayerView(
     pendingOccupation: state.pendingOccupation,
     winner: state.winner,
     turnDeadlineAt,
+    turnRemainingMs,
   };
 }
 
