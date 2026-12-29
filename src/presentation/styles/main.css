@@ -648,6 +648,22 @@ body {
   filter: saturate(0.45);
 }
 
+@keyframes warOceanWaveDrift {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(14px, 4px, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.war-svg-waves-anim {
+  animation: warOceanWaveDrift 9s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .phase-backdrop-anim,
   .phase-card-motion-blur,
@@ -660,7 +676,8 @@ body {
   .phase-attack-active,
   .phase-pill-active,
   .die3d-toss-bounce,
-  .die3d-shadow-bounce {
+  .die3d-shadow-bounce,
+  .war-svg-waves-anim {
     animation: none !important;
   }
   .btn-tactical-sheen::after,

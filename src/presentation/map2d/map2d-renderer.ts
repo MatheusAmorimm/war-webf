@@ -73,7 +73,7 @@ export class Map2DRenderer implements MapRendererPort {
     svg.style.width = '100%';
     svg.style.height = '100%';
     svg.style.display = 'block';
-    svg.style.background = `radial-gradient(circle at 50% 42%, #1a6d96 0%, ${TABLE_THEME.oceanMid} 52%, ${TABLE_THEME.oceanDeep} 100%)`;
+    svg.style.background = `radial-gradient(circle at 50% 42%, #16698c 0%, #0b3c5d 52%, #04192b 100%)`;
     svg.style.border = `3px solid ${TABLE_THEME.brassDim}`;
     svg.style.borderRadius = '12px';
     svg.style.touchAction = 'none';
@@ -131,19 +131,65 @@ export class Map2DRenderer implements MapRendererPort {
     l2.setAttribute('stroke-opacity', '0.12');
     linenPattern.append(l1, l2);
 
+    const oceanWavePattern = document.createElementNS(SVG_NS, 'pattern');
+    oceanWavePattern.setAttribute('id', 'war-2d-ocean-waves');
+    oceanWavePattern.setAttribute('width', '14');
+    oceanWavePattern.setAttribute('height', '10');
+    oceanWavePattern.setAttribute('patternUnits', 'userSpaceOnUse');
+    const crest1 = document.createElementNS(SVG_NS, 'path');
+    crest1.setAttribute('d', 'M 0 3 Q 3.5 1.1 7 3 T 14 3');
+    crest1.setAttribute('fill', 'none');
+    crest1.setAttribute('stroke', '#7dd3fc');
+    crest1.setAttribute('stroke-width', '0.24');
+    crest1.setAttribute('stroke-opacity', '0.3');
+    const crest2 = document.createElementNS(SVG_NS, 'path');
+    crest2.setAttribute('d', 'M -3 8 Q 0.5 6.4 4 8 T 11 8 T 18 8');
+    crest2.setAttribute('fill', 'none');
+    crest2.setAttribute('stroke', '#e0f2fe');
+    crest2.setAttribute('stroke-width', '0.2');
+    crest2.setAttribute('stroke-opacity', '0.24');
+    oceanWavePattern.append(crest1, crest2);
+
     const landShadow = document.createElementNS(SVG_NS, 'filter');
     landShadow.setAttribute('id', 'war-2d-land-shadow');
     landShadow.setAttribute('x', '-10%');
     landShadow.setAttribute('y', '-10%');
     landShadow.setAttribute('width', '120%');
     landShadow.setAttribute('height', '120%');
+    const coastHalo = document.createElementNS(SVG_NS, 'feMorphology');
+    coastHalo.setAttribute('in', 'SourceAlpha');
+    coastHalo.setAttribute('operator', 'dilate');
+    coastHalo.setAttribute('radius', '0.55');
+    coastHalo.setAttribute('result', 'dilated');
+    const coastBlur = document.createElementNS(SVG_NS, 'feGaussianBlur');
+    coastBlur.setAttribute('in', 'dilated');
+    coastBlur.setAttribute('stdDeviation', '0.6');
+    coastBlur.setAttribute('result', 'haloBlur');
+    const coastFlood = document.createElementNS(SVG_NS, 'feFlood');
+    coastFlood.setAttribute('flood-color', '#38bdf8');
+    coastFlood.setAttribute('flood-opacity', '0.45');
+    coastFlood.setAttribute('result', 'haloColor');
+    const coastComp = document.createElementNS(SVG_NS, 'feComposite');
+    coastComp.setAttribute('in', 'haloColor');
+    coastComp.setAttribute('in2', 'haloBlur');
+    coastComp.setAttribute('operator', 'in');
+    coastComp.setAttribute('result', 'halo');
     const drop = document.createElementNS(SVG_NS, 'feDropShadow');
     drop.setAttribute('dx', '0');
     drop.setAttribute('dy', '0.65');
     drop.setAttribute('stdDeviation', '0.55');
     drop.setAttribute('flood-color', '#03080e');
     drop.setAttribute('flood-opacity', '0.72');
-    landShadow.appendChild(drop);
+    drop.setAttribute('result', 'shadow');
+    const merge = document.createElementNS(SVG_NS, 'feMerge');
+    const m1 = document.createElementNS(SVG_NS, 'feMergeNode');
+    m1.setAttribute('in', 'shadow');
+    const m2 = document.createElementNS(SVG_NS, 'feMergeNode');
+    m2.setAttribute('in', 'halo');
+    const m3 = document.createElementNS(SVG_NS, 'feMergeNode');
+    m3.setAttribute('in', 'SourceGraphic');
+    merge.append(m1, m2, m3);
+    landShadow.append(coastHalo, coastBlur, coastFlood, coastComp, drop, merge);
 
     const focusBlur = document.createElementNS(SVG_NS, 'filter');
     focusBlur.setAttribute('id', 'war-2d-focus-blur');
@@ -155,7 +201,7 @@ export class Map2DRenderer implements MapRendererPort {
     blurNode.setAttribute('stdDeviation', '0.58');
     focusBlur.appendChild(blurNode);
 
-    defs.append(oceanPattern, linenPattern, landShadow, focusBlur);
+    defs.append(oceanPattern, oceanWavePattern, linenPattern, landShadow, focusBlur);
     svg.appendChild(defs);
 
     const panGroup = document.createElementNS(SVG_NS, 'g');
@@ -171,6 +217,16 @@ export class Map2DRenderer implements MapRendererPort {
     oceanRect.setAttribute('pointer-events', 'none');
     this.oceanRect = oceanRect;
     panGroup.appendChild(oceanRect);
+
+    const waveLayerRect = document.createElementNS(SVG_NS, 'rect');
+    waveLayerRect.setAttribute('x', String(vbX - 14));
+    waveLayerRect.setAttribute('y', String(vbY - 10));
+    waveLayerRect.setAttribute('width', String(vbW + 28));
+    waveLayerRect.setAttribute('height', String(vbH + 20));
+    waveLayerRect.setAttribute('fill', 'url(#war-2d-ocean-waves)');
+    waveLayerRect.setAttribute('pointer-events', 'none');
+    waveLayerRect.classList.add('war-svg-waves-anim');
+    panGroup.appendChild(waveLayerRect);
 
     // Dashed maritime/long-distance attack routes rendered over the ocean beneath territory borders.
     const routesGroup = document.createElementNS(SVG_NS, 'g');

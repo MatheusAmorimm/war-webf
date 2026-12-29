@@ -65,7 +65,11 @@ export class Map3DRenderer implements MapRendererPort {
   private territoryLayer: TerritoryLayer | null = null;
   private tokensLayer: ArmyTokensLayer | null = null;
   private effectsGroup: THREE.Group | null = null;
-  private readonly oceanBgColor = new THREE.Color('#082942');
+  private readonly oceanBgColor = new THREE.Color('#041a2e');
+  private updateOcean: ((elapsedSec: number, cameraPos: THREE.Vector3) => void) | null = null;
+  private oceanStartAt = 0;
+  private oceanIdleTimer: number | null = null;
+  private reducedMotion = false;
 
   private readonly disposables: Array<{ dispose(): void }> = [];
   private readonly pointerListeners = new Set<
@@ -95,6 +99,11 @@ export class Map3DRenderer implements MapRendererPort {
   private readonly onPointerLeave = () => this.clearHover();
   private readonly onContextLost = (event: Event) => {
     event.preventDefault();
+  };
+  private readonly onVisibilityChange = () => {
+    if (!document.hidden && !this.disposed && !this.reducedMotion) {
+      this.requestRender();
+    }
   };
 
   async mount(container: HTMLElement): Promise<void> {
@@ -181,11 +190,18 @@ export class Map3DRenderer implements MapRendererPort {
 
     scene.add(buildTableLighting());
 
-    const decor = buildWarTableDecor(geo.bounds);
+    const decor = buildWarTableDecor(geo);
     const seaRoutes = buildSeaRoutesLayer(meta, geo.bounds);
     decor.group.add(seaRoutes.group);
     scene.add(decor.group);
     this.decorGroup = decor.group;
+    this.updateOcean = decor.updateOcean;
+    this.oceanStartAt = performance.now();
+    this.reducedMotion = Boolean(
+      typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    );
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     this.disposables.push(...decor.disposables, ...seaRoutes.disposables);
 
     const territoryLayer = buildTerritoryLayer(geo);
@@ -405,6 +421,12 @@ export class Map3DRenderer implements MapRendererPort {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    if (this.oceanIdleTimer !== null) {
+      window.clearTimeout(this.oceanIdleTimer);
+      this.oceanIdleTimer = null;
+    }
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.updateOcean = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
 
@@ -603,6 +625,8 @@ export class Map3DRenderer implements MapRendererPort {
     }
 
     const now = performance.now();
+    const oceanElapsedSec = this.reducedMotion ? 0 : (now - this.oceanStartAt) * 0.001;
+    this.updateOcean?.(oceanElapsedSec, this.camera.position);
 
     if (this.territoryLayer && this.lastView) {
       let liftChanged = false;
@@ -746,6 +770,15 @@ export class Map3DRenderer implements MapRendererPort {
 
     if (needsMoreFrames) {
       this.requestRender();
+    } else if (!this.reducedMotion && !this.disposed && !document.hidden) {
+      if (this.oceanIdleTimer === null) {
+        this.oceanIdleTimer = window.setTimeout(() => {
+          this.oceanIdleTimer = null;
+          if (!this.disposed && !document.hidden) {
+            this.requestRender();
+          }
+        }, 33);
+      }
     }
   }
 }
