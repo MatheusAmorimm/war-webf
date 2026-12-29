@@ -67,6 +67,30 @@ export const VIOLATION_LABELS: Readonly<Partial<Record<RuleViolationCode, string
   UNDO_DISABLED: 'Desfazer reforço está desabilitado nesta sala.',
 });
 
+export const TRANSPORT_ERROR_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  'peer-unavailable':
+    'Sala não encontrada ou o anfitrião perdeu sinal. Confira o código de 6 caracteres e peça ao anfitrião para manter a sala aberta.',
+  'connection-timeout':
+    'Tempo limite ao conectar com o anfitrião. Tente novamente ou peça para o anfitrião verificar a conexão.',
+  network:
+    'Falha de conexão com o servidor de sinalização. Verifique sua internet e tente novamente.',
+  'server-error':
+    'O servidor de conexão online está instável no momento. Tente novamente em instantes.',
+  'socket-error':
+    'Erro de comunicação com o servidor de sinalização. Tente novamente.',
+  'socket-closed':
+    'Conexão com o servidor de sinalização encerrada. Tentando reconectar…',
+  'unavailable-id':
+    'Este código de sala já está em uso. Tente criar uma nova sala.',
+  webrtc:
+    'Não foi possível estabelecer conexão direta (WebRTC) com o anfitrião. Tente outra rede ou peça para habilitar TURN.',
+});
+
+export function formatTransportError(codeOrMessage: string): string {
+  const key = codeOrMessage.trim().toLowerCase();
+  return TRANSPORT_ERROR_LABELS[key] ?? codeOrMessage;
+}
+
 export function getContinentName(id: ContinentId): string {
   return CLASSIC_BOARD_INDEX.continentsById[id].name;
 }

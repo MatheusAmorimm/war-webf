@@ -18,7 +18,7 @@ import { getTotalReinforcements } from '@/domain/rules/reinforcement';
 import { isAttackBlockedByRound, isFortifyBlockedByRound } from '@/domain/rules/turn-flow';
 import { AccountModal } from '@/presentation/components/account-modal';
 import { ModalManager } from '@/presentation/components/modals';
-import { VIOLATION_LABELS, formatEventLog } from '@/presentation/i18n/pt-BR';
+import { VIOLATION_LABELS, formatEventLog, formatTransportError } from '@/presentation/i18n/pt-BR';
 import { buildGameMapViewModel } from '@/presentation/store/map-view-builder';
 import { accumulateMatchStats, createEmptyMatchStats } from '@/presentation/store/match-stats';
 import { copyToClipboard, el, generateRoomCode } from '@/presentation/ui/dom';
@@ -687,11 +687,19 @@ export class AppController {
       if (errKey !== this.lastErrorSeen) {
         this.lastErrorSeen = errKey;
         const friendly =
-          VIOLATION_LABELS[snap.lastError.code as keyof typeof VIOLATION_LABELS] ??
-          snap.lastError.message;
+          snap.lastError.code === 'TRANSPORT_ERROR'
+            ? formatTransportError(snap.lastError.message)
+            : (VIOLATION_LABELS[snap.lastError.code as keyof typeof VIOLATION_LABELS] ??
+              snap.lastError.message);
         this.modals.showToast(friendly, 'warn');
         this.deps.audio.play('error');
       }
+    }
+
+    if (snap.status === 'error' && !this.inGameScreen && !snap.lobby) {
+      this.lobbyView.setBusy(false);
+      this.detachRoom();
+      return;
     }
 
     if (snap.view) {
