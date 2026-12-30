@@ -342,6 +342,11 @@ export class AppController {
 
     this.gameView = new GameView({
       onNextPhase: () => {
+        const view = this.getCurrentView();
+        if (view && (view.phase === 'gameOver' || view.winner !== null)) {
+          this.modals.openVictory(view, this.stats);
+          return;
+        }
         this.selectedTerritoryId = null;
         this.deps.audio.play('click');
         this.sendActiveCommand({ type: 'EndPhase' });
@@ -1173,6 +1178,11 @@ export class AppController {
     this.setScreen('game');
     this.hideUpdateBanner();
     this.deps.updateGuard?.notifyLockStateChanged();
+    // Preload endgame wallpapers so Victory / Defeat renders instantly with zero network delay.
+    if (typeof Image !== 'undefined') {
+      new Image().src = '/images/victory-bg.jpg';
+      new Image().src = '/images/defeat-bg.jpg';
+    }
     await this.mountMap(this.mapMode);
     this.refreshGameUI();
   }
@@ -1401,6 +1411,8 @@ export class AppController {
     this.modals.appendCombatEvents(events);
 
     const hasConquest = events.some((e) => e.type === 'TerritoryConquered');
+    const hasGameWon = events.some((e) => e.type === 'GameWon');
+    const hasAttackResolved = events.some((e) => e.type === 'AttackResolved');
     const combatOpen = this.modals.isCombatOpen();
     const reducedMotion =
       typeof window !== 'undefined' &&
@@ -1414,15 +1426,19 @@ export class AppController {
         const attackWon = hasConquest || event.defenderLosses > event.attackerLosses;
         if (combatOpen) {
           this.deps.audio.play('dice');
-          this.scheduleAudio(attackWon ? 'attackWin' : 'attackLose', reducedMotion ? 100 : 940);
-        } else {
+          if (!hasGameWon) {
+            this.scheduleAudio(attackWon ? 'attackWin' : 'attackLose', reducedMotion ? 100 : 940);
+          }
+        } else if (!hasGameWon) {
           this.scheduleAudio(attackWon ? 'attackWin' : 'attackLose', reducedMotion ? 80 : 520);
         }
         this.mapRenderer?.playEffect({ type: 'attack', from: event.from, to: event.to });
         this.gameView.showLiveCombatBanner(event, view);
       } else if (event.type === 'TerritoryConquered') {
         const owner = view.players.find((p) => p.id === event.playerId);
-        this.scheduleAudio('conquest', combatOpen ? (reducedMotion ? 260 : 1380) : reducedMotion ? 220 : 980);
+        if (!hasGameWon) {
+          this.scheduleAudio('conquest', combatOpen ? (reducedMotion ? 260 : 1380) : reducedMotion ? 220 : 980);
+        }
         this.mapRenderer?.playEffect({
           type: 'conquest',
           territoryId: event.to,
@@ -1471,10 +1487,16 @@ export class AppController {
         }
       } else if (event.type === 'GameWon') {
         this.deps.audio.setMusicTrack('none');
+        this.gameView.showPhaseOverlay('gameOver', '', 'blue');
         const viewer = this.getViewerPlayer();
         const viewerLost =
           viewer !== null && view.winner !== null && viewer.id !== view.winner.playerId;
-        this.deps.audio.play(viewerLost ? 'defeat' : 'victory');
+        const endEffect = viewerLost ? 'defeat' : 'victory';
+        if (combatOpen && hasAttackResolved) {
+          this.scheduleAudio(endEffect, reducedMotion ? 80 : 650);
+        } else {
+          this.deps.audio.play(endEffect);
+        }
         this.recordCompletedMatch(view);
       }
     }
@@ -1812,7 +1834,7 @@ export class AppController {
   private handleSignedOut(): void {
     this.accountModal.close();
     this.opsDashboardModal.close();
-    this.modals.closeIfOpen();
+    this.modals.closeIfOpen(true);
     this.dismissInvitePopup();
     this.gameView.closePopovers();
     this.detachRoom();

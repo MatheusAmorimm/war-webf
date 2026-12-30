@@ -1441,8 +1441,18 @@ export class GameView {
     this.deployRow.classList.toggle('hidden', !(view.phase === 'reinforce' && isMyTurn));
     this.undoBtn.disabled = !view.rules.allowReinforceUndo || view.reinforceHistory.length === 0;
 
+    const isGameOver = view.phase === 'gameOver' || view.winner !== null;
+    const winnerName = view.winner
+      ? (view.players.find((p) => p.id === view.winner?.playerId)?.name ?? 'Vencedor')
+      : null;
+
     // Horizontal Action CTA Button (never show "Troque 3 cartas!" to other players).
-    if (view.phase === 'reinforce') {
+    if (isGameOver) {
+      this.nextBtn.textContent = '🏆 Ver Resultado';
+      this.nextBtn.className =
+        'war-dock-next-btn btn-tactical-sheen flex-1 self-stretch px-4 sm:px-5 py-2 rounded-lg bg-gradient-to-r from-[#edd26f] via-amber-400 to-emerald-400 hover:brightness-110 text-slate-950 font-black text-xs sm:text-sm shadow-lg whitespace-nowrap transition-all cursor-pointer';
+      this.nextBtn.disabled = false;
+    } else if (view.phase === 'reinforce') {
       const mustTrade =
         isMyTurn && (active?.hand?.length ?? active?.handCount ?? 0) >= MANDATORY_TRADE_HAND_SIZE;
       this.nextBtn.textContent = !isMyTurn
@@ -1480,7 +1490,9 @@ export class GameView {
     }
 
     // Bottom status bar (active player & turn state)
-    if (!isMyTurn && viewer && !viewer.alive && view.phase !== 'gameOver') {
+    if (isGameOver) {
+      this.dockStatusText.textContent = `🏆 ${winnerName ?? 'PARTIDA'} — FIM DE JOGO`;
+    } else if (!isMyTurn && viewer && !viewer.alive) {
       this.dockStatusText.textContent = viewer.surrendered
         ? 'VOCÊ SE RENDEU (OBSERVANDO)'
         : 'ELIMINADO (OBSERVANDO)';
@@ -1504,13 +1516,17 @@ export class GameView {
     }
 
     // Top map floating banner
-    this.bannerEl.className = isAttackPhase
-      ? 'war-top-banner pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#240e0e]/92 border border-red-500/70 px-3 sm:px-4 py-1 text-center text-[11px] sm:text-xs font-semibold text-red-100 shadow-lg backdrop-blur-sm transition-colors duration-300'
-      : view.phase === 'fortify'
-        ? 'war-top-banner pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#09202a]/92 border border-cyan-400/65 px-3 sm:px-4 py-1 text-center text-[11px] sm:text-xs font-semibold text-cyan-100 shadow-lg backdrop-blur-sm transition-colors duration-300'
-        : 'war-top-banner pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#14120c]/92 border border-[#c4a259]/55 px-3 sm:px-4 py-1 text-center text-[11px] sm:text-xs font-semibold text-amber-100 shadow-lg backdrop-blur-sm transition-colors duration-300';
+    this.bannerEl.className = isGameOver
+      ? 'war-top-banner pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-emerald-950/92 border border-[#edd26f]/85 px-3 sm:px-4 py-1 text-center text-[11px] sm:text-xs font-extrabold text-[#edd26f] shadow-lg backdrop-blur-sm transition-colors duration-300'
+      : isAttackPhase
+        ? 'war-top-banner pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#240e0e]/92 border border-red-500/70 px-3 sm:px-4 py-1 text-center text-[11px] sm:text-xs font-semibold text-red-100 shadow-lg backdrop-blur-sm transition-colors duration-300'
+        : view.phase === 'fortify'
+          ? 'war-top-banner pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#09202a]/92 border border-cyan-400/65 px-3 sm:px-4 py-1 text-center text-[11px] sm:text-xs font-semibold text-cyan-100 shadow-lg backdrop-blur-sm transition-colors duration-300'
+          : 'war-top-banner pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#14120c]/92 border border-[#c4a259]/55 px-3 sm:px-4 py-1 text-center text-[11px] sm:text-xs font-semibold text-amber-100 shadow-lg backdrop-blur-sm transition-colors duration-300';
 
-    if (!isMyTurn && viewer && !viewer.alive && view.phase !== 'gameOver') {
+    if (isGameOver) {
+      this.bannerEl.textContent = `🏆 ${winnerName ?? 'Vencedor'} venceu a partida!`;
+    } else if (!isMyTurn && viewer && !viewer.alive) {
       this.bannerEl.textContent = viewer.surrendered
         ? '🏳️ Você se rendeu — observando o restante da partida.'
         : '💀 Você foi eliminado — observando o restante da partida.';

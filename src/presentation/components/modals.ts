@@ -89,24 +89,30 @@ export class ModalManager {
     }, 3400);
   }
 
-  close(): void {
-    if (this.activeModal === 'combat' && this.lastView?.pendingOccupation) {
+  close(force = false): void {
+    if (!force && this.activeModal === 'victory') return;
+    if (!force && this.activeModal === 'combat' && this.lastView?.pendingOccupation) {
       this.showToast('Confirme quantas tropas mover para o território conquistado!', 'warn');
       return;
     }
+    const wasCombat = this.activeModal === 'combat';
     const wasGameStartObjective = this.activeModal === 'objective' && this.objectiveIsGameStart;
-    if (this.activeModal === 'combat') {
+    if (wasCombat) {
       this.clearCombatReveal();
       this.combatCtx = null;
       this.combatHistory = [];
-      this.actions.onCloseCombat();
     }
     if (wasGameStartObjective) {
       this.objectiveIsGameStart = false;
     }
+    // Reset modal state & clear overlay BEFORE firing callbacks so callbacks that open
+    // another modal (e.g. openVictory() on gameOver) are never wiped out right afterward.
     this.activeModal = 'none';
     this.modalOverlay.classList.add('hidden');
     clearChildren(this.modalOverlay);
+    if (wasCombat) {
+      this.actions.onCloseCombat();
+    }
     if (wasGameStartObjective) {
       this.actions.onCloseInitialObjective?.();
     }
@@ -179,6 +185,7 @@ export class ModalManager {
   }
 
   appendCombatEvents(events: readonly VisibleEvent[]): void {
+    const hasGameWon = events.some((e) => e.type === 'GameWon');
     let lastAdded: AttackResolvedEvent | null = null;
     for (const event of events) {
       if (
@@ -209,15 +216,20 @@ export class ModalManager {
       const reducedMotion =
         typeof window !== 'undefined' &&
         Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+      const revealDelayMs = hasGameWon ? (reducedMotion ? 80 : 650) : reducedMotion ? 120 : 1020;
       this.combatRevealTimer = window.setTimeout(() => {
         this.combatRevealTimer = null;
         this.isRollingDice = false;
         this.preRollArmies = null;
         this.justRevealedRoll = true;
+        if (this.lastView?.winner && this.activeModal !== 'victory') {
+          this.openVictory(this.lastView, this.lastStats);
+          return;
+        }
         if (this.activeModal === 'combat') {
           this.renderCombat();
         }
-      }, reducedMotion ? 120 : 1020);
+      }, revealDelayMs);
     }
   }
 
@@ -412,9 +424,9 @@ export class ModalManager {
     this.showCard(card);
   }
 
-  closeIfOpen(): boolean {
+  closeIfOpen(force = false): boolean {
     if (this.activeModal === 'none') return false;
-    this.close();
+    this.close(force);
     return true;
   }
 
