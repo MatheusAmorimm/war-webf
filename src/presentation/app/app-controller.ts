@@ -55,6 +55,7 @@ export interface AppRuntimeDeps {
   readonly pwa?: PwaPort;
   readonly detectWebGL2: () => boolean;
   readonly findSavedRoomCode: () => string | null;
+  readonly clearSavedRoomCode: (roomCode?: string) => void;
   readonly createMapRenderer: (mode: MapMode) => Promise<MapRendererPort>;
   readonly createOnlineHostRoom: (params: {
     roomCode: string;
@@ -214,6 +215,11 @@ export class AppController {
         this.setScreen('lobby');
         void this.handleResumeSaved(code);
       },
+      onDismissSavedHost: () => {
+        this.deps.clearSavedRoomCode();
+        this.syncSavedRoomBanners();
+        this.modals.showToast(tr('Partida salva descartada.', 'Saved match discarded.'), 'info');
+      },
       onReconnectGuest: (room) => {
         this.setScreen('lobby');
         void this.handleJoinOnline({
@@ -241,6 +247,11 @@ export class AppController {
       onCreateOnline: (p) => void this.handleCreateOnline(p),
       onJoinOnline: (p) => void this.handleJoinOnline(p),
       onResumeSaved: (code) => void this.handleResumeSaved(code),
+      onDismissSavedHost: () => {
+        this.deps.clearSavedRoomCode();
+        this.syncSavedRoomBanners();
+        this.modals.showToast(tr('Partida salva descartada.', 'Saved match discarded.'), 'info');
+      },
       onReconnectGuest: (room) =>
         void this.handleJoinOnline({
           roomCode: room.roomCode,
@@ -970,6 +981,7 @@ export class AppController {
       const handle = await this.deps.resumeOnlineHostRoom(roomCode);
       if (!handle) {
         this.lobbyView.setBusy(false);
+        this.syncSavedRoomBanners();
         this.modals.showToast('Nenhuma partida salva válida encontrada.', 'warn');
         return;
       }
@@ -1050,15 +1062,22 @@ export class AppController {
     }
 
     if (this.room?.mode === 'online-guest' && this.room.roomCode && snap.seatId) {
-      const mySeat =
-        snap.lobby?.seats.find((s) => s.id === snap.seatId) ??
-        snap.view?.players.find((p) => p.id === snap.seatId);
-      if (mySeat) {
-        this.persistSavedGuestRoom({
-          roomCode: this.room.roomCode,
-          playerName: mySeat.name,
-          color: mySeat.color,
-        });
+      const myPlayer = snap.view?.players.find((p) => p.id === snap.seatId);
+      const isMatchEnded = snap.view?.phase === 'gameOver' || snap.view?.winner !== null && snap.view?.winner !== undefined;
+      const isStillActive = !isMatchEnded && (!myPlayer || (myPlayer.alive && !myPlayer.surrendered));
+      if (!isStillActive) {
+        this.clearSavedGuestRoom();
+      } else {
+        const mySeat =
+          snap.lobby?.seats.find((s) => s.id === snap.seatId) ??
+          myPlayer;
+        if (mySeat) {
+          this.persistSavedGuestRoom({
+            roomCode: this.room.roomCode,
+            playerName: mySeat.name,
+            color: mySeat.color,
+          });
+        }
       }
     }
 
@@ -1224,8 +1243,12 @@ export class AppController {
 
     if (phaseChanged || turnChanged) {
       this.lastPhaseSeen = view.phase;
-      if (view.phase === 'gameOver') {
+      if (view.phase === 'gameOver' || view.winner !== null) {
         this.clearSavedGuestRoom();
+        if (this.room?.mode === 'online-host') {
+          this.deps.clearSavedRoomCode(this.room.roomCode ?? undefined);
+        }
+        this.syncSavedRoomBanners();
         this.deps.updateGuard?.notifyLockStateChanged();
       }
 
@@ -1368,6 +1391,14 @@ export class AppController {
         );
         this.deps.audio.play('phaseFortify');
         const viewer = this.getViewerPlayer();
+        if (event.playerId === viewer?.id) {
+          if (this.room?.mode === 'online-host') {
+            this.deps.clearSavedRoomCode(this.room.roomCode ?? undefined);
+          } else if (this.room?.mode === 'online-guest') {
+            this.clearSavedGuestRoom();
+          }
+          this.syncSavedRoomBanners();
+        }
         const modalKind = this.modals.getActiveModalKind();
         if (
           event.playerId === viewer?.id &&
@@ -1674,14 +1705,35 @@ export class AppController {
   }
 
   private confirmExit(): void {
+    const view = this.getCurrentView();
+    const viewer = this.getViewerPlayer();
+    if (view?.phase === 'gameOver' || (view !== null && view.winner !== null)) {
+      this.exitToLobby();
+      return;
+    }
+    const hostInactive = Boolean(viewer && (!viewer.alive || viewer.surrendered));
     const msg =
       this.room?.mode === 'online-host'
-        ? 'Você é o anfitrião. Sair encerrará a conexão para os outros jogadores (mas a partida ficará salva para retomar). Deseja sair?'
+        ? hostInactive
+          ? 'Você já saiu da disputa. Deseja encerrar a sala e voltar ao menu?'
+          : 'Você é o anfitrião. Sair encerrará a conexão para os outros jogadores (mas a partida ficará salva para retomar). Deseja sair?'
         : 'Deseja sair da partida atual e voltar ao lobby?';
     this.modals.openConfirm(msg, 'Sair', () => this.exitToLobby());
   }
 
   private exitToLobby(): void {
+    const view = this.getCurrentView();
+    const viewer = this.getViewerPlayer();
+    if (this.room?.mode === 'online-host') {
+      const shouldClearHostSave =
+        !view ||
+        view.phase === 'gameOver' ||
+        view.winner !== null ||
+        Boolean(viewer && (!viewer.alive || viewer.surrendered));
+      if (shouldClearHostSave) {
+        this.deps.clearSavedRoomCode(this.room.roomCode ?? undefined);
+      }
+    }
     this.mapMountToken++;
     this.clearTitleAlert();
     this.syncTurnTimerDisplay(null, null);

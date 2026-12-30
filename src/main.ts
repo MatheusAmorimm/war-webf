@@ -2,6 +2,7 @@ import './presentation/styles/main.css';
 import {
   GameAuthority,
   getAutosaveStorageKey,
+  isResumableAuthoritySnapshot,
   type AuthoritySnapshot,
 } from '@/application/session/authority';
 import { ClientSession } from '@/application/session/client-session';
@@ -49,15 +50,39 @@ function bootstrap(): void {
     updateGuard,
     pwa,
     detectWebGL2,
+    clearSavedRoomCode(roomCode?: string): void {
+      const last = storage.getItem(LAST_HOST_ROOM_KEY);
+      if (roomCode) {
+        storage.removeItem(getAutosaveStorageKey(roomCode));
+      }
+      if (last && (!roomCode || last.toUpperCase() === roomCode.toUpperCase())) {
+        storage.removeItem(getAutosaveStorageKey(last));
+        storage.removeItem(LAST_HOST_ROOM_KEY);
+      } else if (!roomCode && last) {
+        storage.removeItem(getAutosaveStorageKey(last));
+        storage.removeItem(LAST_HOST_ROOM_KEY);
+      }
+    },
     findSavedRoomCode(): string | null {
       const code = storage.getItem(LAST_HOST_ROOM_KEY);
       if (!code) return null;
-      const saved = storage.getItem(getAutosaveStorageKey(code));
-      if (!saved) return null;
+      const key = getAutosaveStorageKey(code);
+      const saved = storage.getItem(key);
+      if (!saved) {
+        storage.removeItem(LAST_HOST_ROOM_KEY);
+        return null;
+      }
       try {
         const parsed = JSON.parse(saved) as AuthoritySnapshot;
-        return parsed.gameState ? code : null;
+        if (!isResumableAuthoritySnapshot(parsed, clock.now())) {
+          storage.removeItem(key);
+          storage.removeItem(LAST_HOST_ROOM_KEY);
+          return null;
+        }
+        return code;
       } catch {
+        storage.removeItem(key);
+        storage.removeItem(LAST_HOST_ROOM_KEY);
         return null;
       }
     },
@@ -112,11 +137,31 @@ function bootstrap(): void {
       };
     },
     async resumeOnlineHostRoom(roomCode): Promise<ActiveRoomHandle | null> {
-      const raw = storage.getItem(getAutosaveStorageKey(roomCode));
-      if (!raw) return null;
-      const snapshot = JSON.parse(raw) as AuthoritySnapshot;
+      const key = getAutosaveStorageKey(roomCode);
+      const raw = storage.getItem(key);
+      if (!raw) {
+        storage.removeItem(LAST_HOST_ROOM_KEY);
+        return null;
+      }
+      let snapshot: AuthoritySnapshot;
+      try {
+        snapshot = JSON.parse(raw) as AuthoritySnapshot;
+      } catch {
+        storage.removeItem(key);
+        storage.removeItem(LAST_HOST_ROOM_KEY);
+        return null;
+      }
+      if (!isResumableAuthoritySnapshot(snapshot, clock.now())) {
+        storage.removeItem(key);
+        storage.removeItem(LAST_HOST_ROOM_KEY);
+        return null;
+      }
       const hostSeat = snapshot.lobby.seats.find((s) => s.isHost);
-      if (!hostSeat) return null;
+      if (!hostSeat) {
+        storage.removeItem(key);
+        storage.removeItem(LAST_HOST_ROOM_KEY);
+        return null;
+      }
 
       const [{ PeerJsHostTransport }, ice] = await Promise.all([
         import('@/infrastructure/net/peerjs-transport'),

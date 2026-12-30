@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { GameAuthority, getAutosaveStorageKey, type AuthoritySnapshot } from '@/application/session/authority';
+import {
+  GameAuthority,
+  getAutosaveStorageKey,
+  isResumableAuthoritySnapshot,
+  SAVED_HOST_ROOM_TTL_MS,
+  type AuthoritySnapshot,
+} from '@/application/session/authority';
 import { ClientSession } from '@/application/session/client-session';
 import { CLASSIC_BOARD_INDEX } from '@/domain/board/classic-board';
 import { getAvailableForTerritory, getOwnedTerritories } from '@/domain/rules/reinforcement';
@@ -302,7 +308,7 @@ describe('GameAuthority & ClientSession integration (M2)', () => {
   });
 
   it('RN-57 / SEC-01: allows non-active guest to surrender online and ends 2-player match immediately', () => {
-    const { authority, host, guest } = createSetup(31);
+    const { authority, host, guest, storage } = createSetup(31);
     host.startGame();
 
     const state = authority.getGameState()!;
@@ -321,6 +327,41 @@ describe('GameAuthority & ClientSession integration (M2)', () => {
     });
     expect(host.getSnapshot().view?.players.some((p) => p.surrendered)).toBe(true);
     expect(guest.getSnapshot().view?.phase).toBe('gameOver');
+    // Finished match must be purged from autosave so no stale resume banner appears.
+    expect(storage.getItem(getAutosaveStorageKey('ABC123'))).toBeNull();
+  });
+
+  it('purges autosave when host surrenders mid-game and rejects expired snapshots', () => {
+    const { network, clock, storage, authority, host, guest } = createSetup(45);
+    const third = new ClientSession({
+      roomCode: 'ABC123',
+      playerName: 'Caio',
+      preferredColor: 'green',
+      transport: network.connectClient('conn_third'),
+      clock,
+      storage: new MemoryStorage(),
+      rng: new SeededRng(301),
+    });
+
+    host.startGame();
+    const savedRaw = storage.getItem(getAutosaveStorageKey('ABC123'));
+    expect(savedRaw).not.toBeNull();
+    const savedSnap = JSON.parse(savedRaw!) as AuthoritySnapshot;
+    expect(isResumableAuthoritySnapshot(savedSnap, clock.now())).toBe(true);
+    expect(
+      isResumableAuthoritySnapshot(savedSnap, clock.now() + SAVED_HOST_ROOM_TTL_MS + 1)
+    ).toBe(false);
+
+    // Host surrenders mid-game while the match continues for guest and third.
+    host.sendCommand({ type: 'Surrender' });
+    expect(authority.getGameState()?.phase).not.toBe('gameOver');
+    expect(storage.getItem(getAutosaveStorageKey('ABC123'))).toBeNull();
+    expect(isResumableAuthoritySnapshot(authority.exportSnapshot(), clock.now())).toBe(false);
+
+    guest.dispose();
+    third.dispose();
+    host.dispose();
+    authority.dispose();
   });
 
   it('RN-57 / RN-52 / RN-80: keeps reassigned objectives secret per viewer after mid-game surrender', () => {

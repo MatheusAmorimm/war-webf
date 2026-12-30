@@ -62,6 +62,41 @@ export interface AuthoritySnapshot {
   readonly gameState: GameState | null;
   readonly eventBatches: readonly StoredEventBatch[];
   readonly chatHistory: readonly ChatMessage[];
+  readonly savedAt?: number;
+}
+
+export const SAVED_HOST_ROOM_TTL_MS = 12 * 60 * 60 * 1000;
+
+export function isResumableAuthoritySnapshot(
+  snapshot: AuthoritySnapshot | null | undefined,
+  nowMs?: number,
+  maxAgeMs = SAVED_HOST_ROOM_TTL_MS
+): boolean {
+  const gs = snapshot?.gameState;
+  if (!gs) return false;
+  if (gs.phase === 'gameOver' || gs.winner !== null) return false;
+
+  const hostSeat = snapshot.lobby?.seats?.find((s) => s.isHost);
+  if (hostSeat) {
+    const hostPlayer = gs.players.find((p) => p.id === hostSeat.id);
+    if (!hostPlayer || !hostPlayer.alive || hostPlayer.surrendered) {
+      return false;
+    }
+  }
+
+  if (!gs.players.some((p) => p.kind === 'human' && p.alive && !p.surrendered)) {
+    return false;
+  }
+
+  if (
+    typeof snapshot.savedAt === 'number' &&
+    typeof nowMs === 'number' &&
+    nowMs - snapshot.savedAt > maxAgeMs
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 export interface GameAuthorityOptions {
@@ -145,6 +180,7 @@ export class GameAuthority {
       gameState: this.gameState,
       eventBatches: this.eventBatches,
       chatHistory: this.chatHistory,
+      savedAt: this.clock.now(),
     };
   }
 
@@ -213,7 +249,14 @@ export class GameAuthority {
   private persistAutosave(): void {
     if (!this.storage) return;
     try {
-      this.storage.setItem(getAutosaveStorageKey(this.roomCode), JSON.stringify(this.exportSnapshot()));
+      const key = getAutosaveStorageKey(this.roomCode);
+      if (!this.gameState) return;
+      const snapshot = this.exportSnapshot();
+      if (!isResumableAuthoritySnapshot(snapshot, this.clock.now())) {
+        this.storage.removeItem(key);
+        return;
+      }
+      this.storage.setItem(key, JSON.stringify(snapshot));
     } catch {
       // Storage quota errors must never crash an active match.
     }

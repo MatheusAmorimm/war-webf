@@ -49,6 +49,7 @@ export interface LobbyViewActions {
     spectate: boolean;
   }): void;
   onResumeSaved(roomCode: string): void;
+  onDismissSavedHost(): void;
   onReconnectGuest(room: SavedGuestRoom): void;
   onDismissGuestReconnect(): void;
   onStartLocal(params: { players: readonly LocalPlayerConfig[]; rules: Partial<GameRules> }): void;
@@ -577,13 +578,24 @@ export class LobbyView {
             className: 'text-xs sm:text-sm text-amber-200 font-semibold',
             text: `Partida salva encontrada (Sala ${code}).`,
           }),
-          el('button', {
-            type: 'button',
-            className:
-              'px-4 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] text-slate-950 font-extrabold text-xs cursor-pointer transition',
-            text: 'Retomar Partida',
-            on: { click: () => this.actions.onResumeSaved(code) },
-          })
+          el(
+            'div',
+            { className: 'flex items-center gap-2' },
+            el('button', {
+              type: 'button',
+              className:
+                'px-4 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] text-slate-950 font-extrabold text-xs cursor-pointer transition',
+              text: 'Retomar Partida',
+              on: { click: () => this.actions.onResumeSaved(code) },
+            }),
+            el('button', {
+              type: 'button',
+              className:
+                'px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer transition',
+              text: tr('Descartar', 'Dismiss'),
+              on: { click: () => this.actions.onDismissSavedHost() },
+            })
+          )
         )
       );
     }
