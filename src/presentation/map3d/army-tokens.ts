@@ -76,6 +76,7 @@ export function buildArmyTokensLayer(meta: BoardMetaData): ArmyTokensLayer {
     wrapper.style.transform = 'translate(-50%, -65%)';
 
     const nameEl = document.createElement('span');
+    nameEl.className = 'war-map-label-name';
     nameEl.textContent = territory.name;
     nameEl.style.fontSize = '9.5px';
     nameEl.style.fontWeight = '700';
@@ -85,6 +86,7 @@ export function buildArmyTokensLayer(meta: BoardMetaData): ArmyTokensLayer {
     nameEl.style.whiteSpace = 'nowrap';
 
     const badgeEl = document.createElement('div');
+    badgeEl.className = 'war-map-label-badge';
     badgeEl.style.minWidth = '20px';
     badgeEl.style.height = '20px';
     badgeEl.style.padding = '0 5px';

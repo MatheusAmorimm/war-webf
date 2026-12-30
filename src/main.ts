@@ -12,6 +12,7 @@ import { createHybridHostTransport } from '@/infrastructure/net/hybrid-host-tran
 import { fetchIceServers } from '@/infrastructure/net/ice-config';
 import { createLoopbackNetwork } from '@/infrastructure/net/loopback-transport';
 import { BrowserUpdateGuard } from '@/infrastructure/net/update-guard';
+import { BrowserPwaInstallAdapter } from '@/infrastructure/pwa/pwa-install';
 import { CryptoRng } from '@/infrastructure/rng/crypto-rng';
 import { BrowserStorage } from '@/infrastructure/storage/browser-storage';
 import { AppController, type ActiveRoomHandle } from '@/presentation/app/app-controller';
@@ -39,12 +40,14 @@ function bootstrap(): void {
   const audio = new WebAudioAdapter();
   const account = createSupabaseAccountAdapter(storage);
   const updateGuard = new BrowserUpdateGuard();
+  const pwa = new BrowserPwaInstallAdapter();
 
   const controller = new AppController(root, {
     account,
     audio,
     storage,
     updateGuard,
+    pwa,
     detectWebGL2,
     findSavedRoomCode(): string | null {
       const code = storage.getItem(LAST_HOST_ROOM_KEY);

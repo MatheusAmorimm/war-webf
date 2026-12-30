@@ -8,6 +8,7 @@ export type SoundEffect =
   | 'conquest'
   | 'turn'
   | 'victory'
+  | 'defeat'
   | 'error'
   | 'phaseReinforce'
   | 'phaseAttack'

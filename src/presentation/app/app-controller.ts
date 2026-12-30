@@ -3,6 +3,7 @@ import type { BotDifficulty } from '@/application/bots/bot-strategy';
 import type { AccountPort, RoomInviteEntry } from '@/application/ports/account-port';
 import type { AudioPort, SoundEffect } from '@/application/ports/audio-port';
 import type { GraphicsQuality, MapRendererPort } from '@/application/ports/map-renderer-port';
+import type { PwaPort } from '@/application/ports/pwa-port';
 import type { StoragePort } from '@/application/ports/storage-port';
 import type { UpdateGuardPort } from '@/application/ports/update-guard-port';
 import type { ClientCommandIntent, PlayerView, VisibleEvent } from '@/application/protocol/messages';
@@ -22,6 +23,7 @@ import {
 import { isAttackBlockedByRound, isFortifyBlockedByRound } from '@/domain/rules/turn-flow';
 import { AccountModal } from '@/presentation/components/account-modal';
 import { ModalManager } from '@/presentation/components/modals';
+import { OrientationOverlay } from '@/presentation/components/orientation-overlay';
 import { VIOLATION_LABELS, formatEventLog, formatTransportError } from '@/presentation/i18n/pt-BR';
 import { buildGameMapViewModel } from '@/presentation/store/map-view-builder';
 import { accumulateMatchStats, createEmptyMatchStats } from '@/presentation/store/match-stats';
@@ -48,6 +50,7 @@ export interface AppRuntimeDeps {
   readonly audio: AudioPort;
   readonly storage: StoragePort;
   readonly updateGuard?: UpdateGuardPort;
+  readonly pwa?: PwaPort;
   readonly detectWebGL2: () => boolean;
   readonly findSavedRoomCode: () => string | null;
   readonly createMapRenderer: (mode: MapMode) => Promise<MapRendererPort>;
@@ -105,6 +108,7 @@ export class AppController {
   private readonly gameView: GameView;
   private readonly modals: ModalManager;
   private readonly accountModal: AccountModal;
+  private readonly orientationOverlay: OrientationOverlay;
 
   private room: ActiveRoomHandle | null = null;
   private unsubSession: (() => void) | null = null;
@@ -135,6 +139,7 @@ export class AppController {
   private updateBannerEl: HTMLElement | null = null;
   private reconnectBannerEl: HTMLElement | null = null;
   private invitePopupEl: HTMLElement | null = null;
+  private activeInvitePopupId: string | null = null;
   private inviteIdsSeeded = false;
   private readonly knownInviteIds = new Set<string>();
 
@@ -180,6 +185,10 @@ export class AppController {
       },
     });
 
+    this.orientationOverlay = new OrientationOverlay(root, {
+      onRequestInstall: () => void this.handleInstallPwa(),
+    });
+
     this.authView = new AuthView(deps.account, {
       onAuthenticated: () => {
         this.setScreen('hub');
@@ -189,6 +198,7 @@ export class AppController {
         this.setScreen('hub');
         this.consumePendingInvite();
       },
+      onInstallPwa: () => void this.handleInstallPwa(),
     });
 
     this.hubView = new HubView({
@@ -215,15 +225,13 @@ export class AppController {
         this.clearSavedGuestRoom();
         this.syncSavedRoomBanners();
       },
-      onJoinInvite: (code) => {
-        this.lobbyView.prefillJoinRoom(code);
-        this.setScreen('lobby');
-      },
+      onJoinInvite: (code, inviteId) => this.handleAcceptInvite(code, inviteId),
       onDismissInvite: (inviteId) => void this.deps.account.dismissRoomInvite(inviteId),
       onRespondFriendRequest: (friendshipId, accept) =>
         void this.handleRespondFriendRequest(friendshipId, accept),
       onToggleMute: () => this.toggleGlobalMute(),
       onSwitchAccount: () => this.accountModal.open('account'),
+      onInstallPwa: () => void this.handleInstallPwa(),
       onToast: (msg, kind) => this.modals.showToast(msg, kind),
     });
 
@@ -258,11 +266,10 @@ export class AppController {
       onOpenAccount: (tab) => this.accountModal.open(tab),
       onRespondFriendRequest: (friendshipId, accept) =>
         void this.handleRespondFriendRequest(friendshipId, accept),
-      onJoinInvite: (code) => {
-        this.lobbyView.prefillJoinRoom(code);
-        this.setScreen('lobby');
-      },
+      onJoinInvite: (code, inviteId) => this.handleAcceptInvite(code, inviteId),
       onDismissInvite: (inviteId) => void this.deps.account.dismissRoomInvite(inviteId),
+      onToggleMute: () => this.toggleGlobalMute(),
+      onInstallPwa: () => void this.handleInstallPwa(),
       onBackToHub: () => {
         this.syncSavedRoomBanners();
         this.setScreen('hub');
@@ -271,10 +278,7 @@ export class AppController {
 
     this.accountModal = new AccountModal(root, deps.account, {
       onToast: (msg, kind) => this.modals.showToast(msg, kind),
-      onJoinInvite: (roomCode) => {
-        this.lobbyView.prefillJoinRoom(roomCode);
-        this.setScreen('lobby');
-      },
+      onJoinInvite: (roomCode, inviteId) => this.handleAcceptInvite(roomCode, inviteId),
       getActiveRoomCode: () => this.room?.roomCode ?? null,
     });
     deps.account.subscribe((acct) => {
@@ -283,6 +287,13 @@ export class AppController {
       ).length;
       this.lobbyView.setAccountState(acct, pendingFriends + acct.invites.length);
       this.hubView.setAccountState(acct);
+
+      if (
+        this.activeInvitePopupId !== null &&
+        !acct.invites.some((i) => i.id === this.activeInvitePopupId)
+      ) {
+        this.dismissInvitePopup();
+      }
 
       // Show a dedicated notification popup whenever a new game invite arrives live.
       if (!acct.ready) return;
@@ -380,6 +391,19 @@ export class AppController {
     this.gameView.setColorblindMode(this.colorblindMode);
     this.gameView.setGraphicsQuality(this.graphicsQuality);
     this.gameView.setAudioVolumes(initialMusicVol, initialSfxVol);
+    if (deps.pwa) {
+      let wasInstalled = deps.pwa.getState().installed;
+      deps.pwa.subscribe((pwaState) => {
+        this.authView.setPwaInstalled(pwaState.installed);
+        this.hubView.setPwaInstalled(pwaState.installed);
+        this.lobbyView.setPwaInstalled(pwaState.installed);
+        this.orientationOverlay.setPwaInstalled(pwaState.installed);
+        if (!wasInstalled && pwaState.installed) {
+          this.modals.showToast('📲 WAR Tático instalado com sucesso!', 'success');
+        }
+        wasInstalled = pwaState.installed;
+      });
+    }
     this.root.append(
       this.authView.element,
       this.hubView.element,
@@ -549,6 +573,22 @@ export class AppController {
       this.deps.audio.setMusicTrack('ambient');
     } else if (screen === 'auth') {
       this.deps.audio.setMusicTrack('none');
+    } else if (screen === 'game') {
+      this.orientationOverlay.notifyEnteredGame();
+      void this.deps.pwa?.requestLandscapeLock();
+    }
+  }
+
+  private async handleInstallPwa(): Promise<void> {
+    if (!this.deps.pwa) {
+      this.modals.openPwaGuide('manual-guide');
+      return;
+    }
+    const outcome = await this.deps.pwa.promptInstall();
+    if (outcome === 'accepted') {
+      this.modals.showToast('📲 Instalação iniciada!', 'success');
+    } else if (outcome === 'ios-guide' || outcome === 'manual-guide') {
+      this.modals.openPwaGuide(outcome);
     }
   }
 
@@ -557,6 +597,7 @@ export class AppController {
     this.deps.audio.setMuted(next);
     this.gameView.setMuted(next);
     this.hubView.setMuted(next);
+    this.lobbyView.setMuted(next);
   }
 
   private async handleRespondFriendRequest(friendshipId: string, accept: boolean): Promise<void> {
@@ -611,12 +652,7 @@ export class AppController {
             'flex-1 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs cursor-pointer transition',
           text: 'Aceitar e Entrar',
           on: {
-            click: () => {
-              this.dismissInvitePopup();
-              void this.deps.account.dismissRoomInvite(invite.id);
-              this.lobbyView.prefillJoinRoom(invite.roomCode);
-              this.setScreen('lobby');
-            },
+            click: () => this.handleAcceptInvite(invite.roomCode, invite.id),
           },
         }),
         el('button', {
@@ -633,6 +669,7 @@ export class AppController {
         })
       )
     );
+    this.activeInvitePopupId = invite.id;
     this.invitePopupEl = popup;
     this.root.appendChild(popup);
   }
@@ -640,6 +677,31 @@ export class AppController {
   private dismissInvitePopup(): void {
     this.invitePopupEl?.remove();
     this.invitePopupEl = null;
+    this.activeInvitePopupId = null;
+  }
+
+  private dismissInvitesForRoom(roomCode: string, specificInviteId?: string): void {
+    const normalized = roomCode.trim().toUpperCase();
+    const idsToDismiss = new Set<string>();
+    if (specificInviteId) idsToDismiss.add(specificInviteId);
+    for (const inv of this.deps.account.getState().invites) {
+      if (inv.roomCode.toUpperCase() === normalized || inv.id === specificInviteId) {
+        idsToDismiss.add(inv.id);
+      }
+    }
+    if (this.activeInvitePopupId && idsToDismiss.has(this.activeInvitePopupId)) {
+      this.dismissInvitePopup();
+    }
+    for (const id of idsToDismiss) {
+      void this.deps.account.dismissRoomInvite(id);
+    }
+  }
+
+  private handleAcceptInvite(roomCode: string, inviteId?: string): void {
+    this.dismissInvitesForRoom(roomCode, inviteId);
+    this.accountModal.close();
+    this.lobbyView.prefillJoinRoom(roomCode);
+    this.setScreen('lobby');
   }
 
   private consumePendingInvite(): void {
@@ -855,6 +917,7 @@ export class AppController {
       this.modals.showToast('Digite um código de 6 caracteres.', 'warn');
       return;
     }
+    this.dismissInvitesForRoom(params.roomCode);
     this.lobbyView.setBusy(true);
     try {
       const handle = await this.deps.joinOnlineRoom({
@@ -1281,7 +1344,10 @@ export class AppController {
         }
       } else if (event.type === 'GameWon') {
         this.deps.audio.setMusicTrack('none');
-        this.deps.audio.play('victory');
+        const viewer = this.getViewerPlayer();
+        const viewerLost =
+          viewer !== null && view.winner !== null && viewer.id !== view.winner.playerId;
+        this.deps.audio.play(viewerLost ? 'defeat' : 'victory');
         this.recordCompletedMatch(view);
       }
     }

@@ -40,7 +40,7 @@ export class ModalManager {
   private readonly actions: ModalActions;
 
   private toastTimer: number | null = null;
-  private activeModal: 'none' | 'combat' | 'fortify' | 'cards' | 'objective' | 'rules' | 'confirm' | 'victory' = 'none';
+  private activeModal: 'none' | 'combat' | 'fortify' | 'cards' | 'objective' | 'rules' | 'confirm' | 'victory' | 'pwa-guide' = 'none';
   private combatCtx: CombatContext | null = null;
   private combatHistory: AttackResolvedEvent[] = [];
   private fortifyCtx: CombatContext | null = null;
@@ -332,8 +332,63 @@ export class ModalManager {
     this.renderVictory();
   }
 
-  getActiveModalKind(): 'none' | 'combat' | 'fortify' | 'cards' | 'objective' | 'rules' | 'confirm' | 'victory' {
+  getActiveModalKind(): 'none' | 'combat' | 'fortify' | 'cards' | 'objective' | 'rules' | 'confirm' | 'victory' | 'pwa-guide' {
     return this.activeModal;
+  }
+
+  openPwaGuide(kind: 'ios-guide' | 'manual-guide'): void {
+    this.activeModal = 'pwa-guide';
+    this.modalNeedsEntrance = true;
+    const isIos = kind === 'ios-guide';
+    const steps = isIos
+      ? [
+          '1. Toque no botão Compartilhar (⬆️) na barra do Safari.',
+          '2. Role a lista e toque em "Adicionar à Tela de Início" (➕).',
+          '3. Toque em "Adicionar" no canto superior direito para instalar.',
+        ]
+      : [
+          '1. Abra o menu do navegador (⋮) no canto superior direito.',
+          '2. Toque em "Instalar aplicativo" ou "Adicionar à tela inicial".',
+          '3. Confirme para abrir o WAR Tático em tela cheia como app.',
+        ];
+
+    const card = el(
+      'div',
+      {
+        className:
+          'w-full max-w-md rounded-2xl border-2 border-[#edd26f]/65 bg-[#07131f]/95 overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.88)] backdrop-blur-md',
+      },
+      this.buildHeader(isIos ? 'INSTALAR NO IPHONE / IPAD' : 'INSTALAR APLICATIVO (PWA)'),
+      el(
+        'div',
+        { className: 'p-5 space-y-4 text-xs sm:text-sm text-slate-200' },
+        el('p', {
+          className: 'text-slate-300 leading-relaxed',
+          text: isIos
+            ? 'No Safari, adicione o WAR Tático à tela inicial para jogar em tela cheia e na horizontal:'
+            : 'Instale o WAR Tático no seu celular para abrir direto em tela cheia, com carregamento mais rápido:',
+        }),
+        el(
+          'div',
+          { className: 'space-y-2' },
+          ...steps.map((step) =>
+            el('div', {
+              className:
+                'rounded-xl bg-[#0a1b2d]/90 border border-[#c4a259]/35 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-white',
+              text: step,
+            })
+          )
+        ),
+        el('button', {
+          type: 'button',
+          className:
+            'w-full py-2.5 rounded-xl bg-gradient-to-r from-[#edd26f] to-[#c4a259] hover:brightness-110 text-slate-950 font-black text-xs sm:text-sm cursor-pointer transition',
+          text: 'Entendi',
+          on: { click: () => this.close() },
+        })
+      )
+    );
+    this.showCard(card);
   }
 
   closeIfOpen(): boolean {
@@ -371,7 +426,10 @@ export class ModalManager {
     else if (this.activeModal === 'cards') this.renderCards();
   }
 
-  private showCard(card: HTMLElement): void {
+  private showCard(card: HTMLElement, fullScreen = false): void {
+    this.modalOverlay.className = fullScreen
+      ? 'pointer-events-auto fixed inset-0 bg-black/85 flex items-center justify-center p-0 overflow-hidden'
+      : 'pointer-events-auto fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4';
     if (this.modalNeedsEntrance) {
       card.classList.add('modal-motion-in');
       this.modalNeedsEntrance = false;
@@ -1152,7 +1210,15 @@ export class ModalManager {
   private renderVictory(): void {
     const view = this.lastView;
     if (!view || !view.winner) return;
-    const winnerPlayer = view.players.find((p) => p.id === view.winner?.playerId);
+
+    const winnerId = view.winner.playerId;
+    const winnerPlayer = view.players.find((p) => p.id === winnerId) ?? null;
+    const winnerPalette = winnerPlayer ? ARMY_PALETTE[winnerPlayer.color] : ARMY_PALETTE.blue;
+    const viewer = this.lastViewer;
+    const outcome: 'victory' | 'defeat' | 'spectator' =
+      viewer === null ? 'spectator' : viewer.id === winnerId ? 'victory' : 'defeat';
+    const viewerSurrendered = outcome === 'defeat' && Boolean(viewer?.surrendered);
+
     const reasonText =
       view.winner.reason === 'lastStanding'
         ? 'Último exército sobrevivente!'
@@ -1160,54 +1226,291 @@ export class ModalManager {
           ? 'Dominação Total: conquistou todos os 42 territórios!'
           : describeObjective(winnerPlayer?.objective ?? null);
 
+    const themeMap = {
+      victory: {
+        bgUrl: "url('/images/victory-bg.jpg')",
+        overlayClass: 'bg-gradient-to-b from-emerald-950/65 via-[#181204]/55 to-[#061210]/85',
+        cardClass:
+          'border-2 border-[#edd26f]/85 bg-[#07151b]/84 shadow-[0_0_80px_rgba(237,210,111,0.34)]',
+        auraClass:
+          'endgame-sunburst bg-[conic-gradient(from_0deg,rgba(237,210,111,0.45),transparent_30deg,rgba(52,211,153,0.4),transparent_90deg,rgba(251,191,36,0.45),transparent_150deg,rgba(16,185,129,0.38),transparent_210deg,rgba(237,210,111,0.45),transparent_270deg,rgba(52,211,153,0.4),transparent_330deg)]',
+        crestBg:
+          'bg-gradient-to-br from-[#fff2a8] via-[#edd26f] to-emerald-400 border-[#fff8c9] shadow-[0_0_45px_rgba(237,210,111,0.7)]',
+        icon: '🏆',
+        pillClass: 'bg-emerald-500/25 border-emerald-400/80 text-emerald-200',
+        pillText: '★ CAMPANHA CONQUISTADA ★',
+        headlineClass: 'bg-gradient-to-r from-amber-200 via-[#fff2a8] to-emerald-300',
+        headlineText: 'VITÓRIA GLORIOSA!',
+        ctaClass:
+          'bg-gradient-to-r from-[#edd26f] via-amber-400 to-emerald-400 hover:brightness-110 text-slate-950 shadow-[0_10px_32px_rgba(237,210,111,0.35)]',
+        sparkColors: [
+          'bg-amber-300 shadow-[0_0_12px_rgba(252,211,77,0.95)]',
+          'bg-emerald-300 shadow-[0_0_12px_rgba(110,231,183,0.95)]',
+        ],
+        sparkCount: 14,
+        kpiAccent: [
+          'bg-[#1e1908]/80 border-[#edd26f]/45 text-[#edd26f]',
+          'bg-emerald-950/60 border-emerald-400/45 text-emerald-300',
+          'bg-amber-950/60 border-amber-400/45 text-amber-300',
+          'bg-teal-950/60 border-teal-400/45 text-teal-300',
+        ],
+      },
+      defeat: {
+        bgUrl: "url('/images/defeat-bg.jpg')",
+        overlayClass: 'bg-gradient-to-b from-red-950/75 via-[#1b0509]/65 to-[#120408]/90',
+        cardClass:
+          'border-2 border-red-500/80 bg-[#15070c]/86 shadow-[0_0_80px_rgba(239,68,68,0.38)]',
+        auraClass:
+          'endgame-crimson-pulse bg-[radial-gradient(circle,rgba(239,68,68,0.55)_0%,rgba(249,115,22,0.28)_45%,transparent_72%)]',
+        crestBg:
+          'bg-gradient-to-br from-rose-500 via-red-600 to-orange-500 border-rose-200/85 shadow-[0_0_45px_rgba(239,68,68,0.75)]',
+        icon: viewerSurrendered ? '🏳️' : '⚔️',
+        pillClass: 'bg-red-500/25 border-rose-400/80 text-rose-200',
+        pillText: viewerSurrendered
+          ? '🏳️ CAMPANHA ENCERRADA POR RENDIÇÃO'
+          : '🔥 SEU IMPÉRIO CAIU EM COMBATE',
+        headlineClass: 'bg-gradient-to-r from-rose-300 via-red-400 to-orange-300',
+        headlineText: viewerSurrendered ? 'RENDIÇÃO' : 'DERROTA',
+        ctaClass:
+          'bg-gradient-to-r from-rose-600 via-red-600 to-orange-600 hover:brightness-110 text-white shadow-[0_10px_32px_rgba(239,68,68,0.4)]',
+        sparkColors: [
+          'bg-rose-400 shadow-[0_0_12px_rgba(251,113,133,0.95)]',
+          'bg-orange-400 shadow-[0_0_12px_rgba(251,146,60,0.95)]',
+        ],
+        sparkCount: 14,
+        kpiAccent: [
+          'bg-[#220a10]/80 border-rose-500/45 text-rose-300',
+          'bg-red-950/60 border-red-400/45 text-red-300',
+          'bg-orange-950/60 border-orange-400/45 text-orange-300',
+          'bg-[#260b14]/80 border-amber-500/45 text-amber-300',
+        ],
+      },
+      spectator: {
+        bgUrl: "url('/images/victory-bg.jpg')",
+        overlayClass: 'bg-gradient-to-b from-indigo-950/78 via-[#071024]/70 to-[#040915]/90',
+        cardClass:
+          'border-2 border-sky-400/80 bg-[#061124]/86 shadow-[0_0_80px_rgba(56,189,248,0.3)]',
+        auraClass:
+          'endgame-sunburst bg-[conic-gradient(from_0deg,rgba(56,189,248,0.4),transparent_40deg,rgba(237,210,111,0.35),transparent_120deg,rgba(129,140,248,0.4),transparent_200deg,rgba(56,189,248,0.4),transparent_280deg)]',
+        crestBg:
+          'bg-gradient-to-br from-sky-300 via-indigo-400 to-[#edd26f] border-sky-100/85 shadow-[0_0_40px_rgba(56,189,248,0.65)]',
+        icon: '🎖️',
+        pillClass: 'bg-sky-500/25 border-sky-400/80 text-sky-200',
+        pillText: '👁️ MODO ESPECTADOR • PARTIDA ENCERRADA',
+        headlineClass: 'bg-gradient-to-r from-sky-300 via-indigo-200 to-[#edd26f]',
+        headlineText: 'CAMPEÃO COROADO!',
+        ctaClass:
+          'bg-gradient-to-r from-sky-500 via-indigo-500 to-sky-400 hover:brightness-110 text-white shadow-[0_10px_32px_rgba(56,189,248,0.35)]',
+        sparkColors: [
+          'bg-sky-300 shadow-[0_0_12px_rgba(125,211,252,0.95)]',
+          'bg-amber-300 shadow-[0_0_12px_rgba(252,211,77,0.9)]',
+        ],
+        sparkCount: 12,
+        kpiAccent: [
+          'bg-indigo-950/60 border-indigo-400/45 text-indigo-200',
+          'bg-sky-950/60 border-sky-400/45 text-sky-300',
+          'bg-[#1e1908]/80 border-[#edd26f]/45 text-[#edd26f]',
+          'bg-cyan-950/60 border-cyan-400/45 text-cyan-300',
+        ],
+      },
+    } as const;
+
+    const theme = themeMap[outcome];
+    const sparksLayer = el('div', {
+      className: 'pointer-events-none absolute inset-0 overflow-hidden z-10',
+    });
+    for (let i = 0; i < theme.sparkCount; i++) {
+      const leftPct = 6 + ((i * 7.3) % 88);
+      const bottomPct = 4 + ((i * 11.7) % 36);
+      const sizePx = 4 + (i % 3) * 2;
+      const durSec = 3.6 + (i % 5) * 0.65;
+      const delaySec = (i * 0.37) % 3.2;
+      const driftPx = (i % 2 === 0 ? 1 : -1) * (10 + (i % 4) * 8);
+      const sparkColor = theme.sparkColors[i % theme.sparkColors.length];
+      sparksLayer.append(
+        el('span', {
+          className: `endgame-spark absolute rounded-full ${sparkColor}`,
+          style: {
+            left: `${leftPct}%`,
+            bottom: `${bottomPct}%`,
+            width: `${sizePx}px`,
+            height: `${sizePx}px`,
+            '--dur': `${durSec}s`,
+            '--delay': `${delaySec}s`,
+            '--drift': `${driftPx}px`,
+          } as Record<string, string>,
+        })
+      );
+    }
+
+    const focusPlayer = viewer ?? winnerPlayer;
+    const focusStats = focusPlayer ? this.lastStats.get(focusPlayer.id) : undefined;
+    const sortedPlayers = [...view.players].sort((a, b) => {
+      if (a.id === winnerId) return -1;
+      if (b.id === winnerId) return 1;
+      return 0;
+    });
+
+    const kpiTile = (label: string, value: string, styleClass: string) =>
+      el(
+        'div',
+        { className: `rounded-xl border p-2.5 text-center backdrop-blur-sm ${styleClass}` },
+        el('div', { className: 'text-xl sm:text-2xl font-black font-mono', text: value }),
+        el('div', {
+          className: 'text-[10px] uppercase tracking-wider text-slate-200/85 font-bold',
+          text: label,
+        })
+      );
+
     const card = el(
       'div',
       {
-        className: 'tex-gunmetal w-full max-w-xl rounded-2xl border-2 border-[#c4a259] p-6 space-y-4 text-center shadow-2xl max-h-[90vh] overflow-y-auto',
+        className: `relative z-20 w-full max-w-2xl rounded-3xl ${theme.cardClass} p-5 sm:p-7 space-y-5 text-center backdrop-blur-md max-h-[92vh] overflow-y-auto`,
       },
-      el('div', { className: 'text-4xl', text: '🏆' }),
-      el('h2', { className: 'text-3xl font-extrabold tracking-wider text-[#edd26f]', text: 'VITÓRIA!' }),
-      el('p', {
-        className: 'text-lg font-bold text-white',
-        text: `${winnerPlayer?.name ?? 'Vencedor'} venceu a partida!`,
-      }),
-      el('p', {
-        className: 'text-xs sm:text-sm text-slate-200 bg-[#08121c] border border-slate-700 rounded-xl p-3',
-        text: reasonText,
-      }),
+      // Crest with rotating sunburst / pulsing crimson aura
+      el(
+        'div',
+        { className: 'relative flex flex-col items-center pt-1' },
+        el(
+          'div',
+          { className: 'war-endgame-crest relative w-28 h-28 flex items-center justify-center' },
+          el('div', {
+            className: `pointer-events-none absolute -inset-4 rounded-full blur-xl opacity-80 ${theme.auraClass}`,
+          }),
+          el(
+            'div',
+            {
+              className: `endgame-crest-pop relative w-24 h-24 rounded-full border-2 flex items-center justify-center text-5xl ${theme.crestBg}`,
+            },
+            theme.icon
+          )
+        ),
+        el('div', {
+          className: `mt-2 inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-[0.22em] ${theme.pillClass}`,
+          text: theme.pillText,
+        }),
+        el('h2', {
+          className: `mt-2 text-4xl sm:text-5xl font-black tracking-wider bg-clip-text text-transparent drop-shadow ${theme.headlineClass}`,
+          text: theme.headlineText,
+        })
+      ),
+      // Winner Empire Spotlight Banner
+      el(
+        'div',
+        {
+          className:
+            'rounded-2xl bg-[#040b14]/78 border px-4 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 text-left shadow-inner',
+          style: { borderColor: `${winnerPalette.fill}aa` },
+        },
+        el(
+          'div',
+          { className: 'flex items-center gap-3 min-w-0' },
+          el('div', {
+            className:
+              'w-12 h-12 rounded-xl border-2 border-white/60 flex items-center justify-center text-xl font-black shadow-lg shrink-0',
+            style: { backgroundColor: winnerPalette.fill, color: winnerPalette.text },
+            text: winnerPalette.symbol,
+          }),
+          el(
+            'div',
+            { className: 'min-w-0' },
+            el('div', {
+              className: 'text-base sm:text-lg font-black text-white truncate',
+              text: `${winnerPlayer?.name ?? 'Vencedor'} venceu a partida!`,
+            }),
+            el('div', {
+              className: 'text-xs font-bold truncate',
+              style: { color: winnerPalette.emblem },
+              text: `Império ${winnerPalette.empire} • ${winnerPalette.emperor}`,
+            })
+          )
+        ),
+        el('div', {
+          className: 'text-xs text-slate-200 bg-black/35 border border-white/15 rounded-xl px-3 py-2 sm:max-w-[240px] text-center sm:text-right',
+          text: reasonText,
+        })
+      ),
+      // 4 Stat KPI Tiles
+      el(
+        'div',
+        { className: 'grid grid-cols-2 sm:grid-cols-4 gap-2.5' },
+        kpiTile('Rodadas', String(view.round), theme.kpiAccent[0]),
+        kpiTile('Batalhas', String(focusStats?.battles ?? 0), theme.kpiAccent[1]),
+        kpiTile('Conquistas', String(focusStats?.conquests ?? 0), theme.kpiAccent[2]),
+        kpiTile('Eliminações', String(focusStats?.eliminations ?? 0), theme.kpiAccent[3])
+      ),
+      // Revealed Objectives & Empire Leaderboard
       el(
         'div',
         { className: 'text-left space-y-2' },
         el('h4', {
-          className: 'text-[11px] uppercase tracking-wider font-bold text-slate-400',
+          className: 'text-[10px] uppercase tracking-[0.2em] font-black text-slate-300',
           text: 'Objetivos revelados & estatísticas',
         }),
-        ...view.players.map((p) => {
+        ...sortedPlayers.map((p) => {
           const st = this.lastStats.get(p.id);
           const palette = ARMY_PALETTE[p.color];
+          const isWinner = p.id === winnerId;
+          const isSelf = viewer !== null && p.id === viewer.id;
           return el(
             'div',
-            { className: 'rounded-xl bg-[#08121c] border border-slate-800 p-2.5 text-xs space-y-0.5' },
+            {
+              className: `rounded-xl border p-3 text-xs space-y-1 backdrop-blur-sm ${
+                isWinner
+                  ? 'bg-[#1c1709]/82 border-[#edd26f]/70 shadow-[0_0_20px_rgba(237,210,111,0.16)]'
+                  : isSelf && outcome === 'defeat'
+                    ? 'bg-rose-950/45 border-rose-500/55'
+                    : 'bg-[#040c16]/78 border-slate-700/75'
+              }`,
+            },
             el(
               'div',
-              { className: 'flex items-center justify-between gap-2' },
+              { className: 'flex flex-wrap items-center justify-between gap-2' },
+              el(
+                'div',
+                { className: 'flex items-center gap-1.5 min-w-0 flex-wrap' },
+                el('span', {
+                  className: 'w-2.5 h-2.5 rounded-full border border-white/50 shrink-0',
+                  style: { backgroundColor: palette.fill },
+                }),
+                el('span', {
+                  className: 'font-extrabold truncate',
+                  style: { color: palette.emblem },
+                  text: p.name,
+                }),
+                isWinner
+                  ? el('span', {
+                      className:
+                        'px-1.5 py-0.5 rounded bg-[#edd26f]/25 border border-[#edd26f]/70 text-[#edd26f] text-[9px] font-black uppercase tracking-wider',
+                      text: '👑 VENCEDOR',
+                    })
+                  : null,
+                isSelf
+                  ? el('span', {
+                      className:
+                        'px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/60 text-sky-200 text-[9px] font-black uppercase tracking-wider',
+                      text: 'VOCÊ',
+                    })
+                  : null,
+                p.surrendered
+                  ? el('span', {
+                      className: 'text-[10px] font-bold text-rose-300',
+                      text: '(🏳️ Rendeu-se)',
+                    })
+                  : null
+              ),
               el('span', {
-                className: 'font-bold',
-                style: { color: palette.emblem },
-                text: `● ${p.name}${p.surrendered ? ' (🏳️ Rendeu-se)' : ''}`,
-              }),
-              el('span', {
-                className: 'text-[11px] text-slate-400',
-                text: `Batalhas: ${st?.battles ?? 0} • Conquistas: ${st?.conquests ?? 0} • Trocas: ${st?.cardsTraded ?? 0}`,
+                className: 'text-[11px] font-mono text-slate-300 shrink-0',
+                text: `⚔${st?.battles ?? 0} • 🚩${st?.conquests ?? 0} • 💀${st?.eliminations ?? 0} • 🃏${st?.cardsTraded ?? 0}`,
               })
             ),
-            el('div', { className: 'text-slate-300', text: describeObjective(p.objective) })
+            el('div', { className: 'text-slate-200/90 leading-snug', text: describeObjective(p.objective) })
           );
         })
       ),
       el('button', {
         type: 'button',
-        className: 'w-full py-3 rounded-xl bg-[#c4a259] hover:bg-[#d8b76e] text-slate-950 font-bold text-sm',
+        className: `btn-tactical-sheen w-full py-3.5 rounded-xl font-black text-sm tracking-wide uppercase cursor-pointer transition ${theme.ctaClass}`,
         text: 'Voltar ao Lobby',
         on: {
           click: () => {
@@ -1219,7 +1522,22 @@ export class ModalManager {
         },
       })
     );
-    this.showCard(card);
+
+    const screen = el(
+      'div',
+      {
+        className:
+          'relative w-full h-full overflow-y-auto flex flex-col items-center justify-center p-4 sm:p-8 bg-[#040a12] bg-cover bg-center bg-no-repeat',
+        style: {
+          backgroundImage: theme.bgUrl,
+        },
+      },
+      el('div', { className: `pointer-events-none absolute inset-0 z-0 ${theme.overlayClass}` }),
+      sparksLayer,
+      card
+    );
+
+    this.showCard(screen, true);
   }
 }
 

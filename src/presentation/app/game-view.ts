@@ -134,6 +134,10 @@ export class GameView {
   private readonly dockTimerFill: HTMLElement;
 
   private readonly playersList: HTMLElement;
+  private readonly sidebarEl: HTMLElement;
+  private readonly sidebarBackdropEl: HTMLElement;
+  private readonly drawerToggleBtn: HTMLButtonElement;
+  private readonly drawerUnreadDot: HTMLElement;
   private readonly tabLogBtn: HTMLButtonElement;
   private readonly tabChatBtn: HTMLButtonElement;
   private readonly chatUnreadDot: HTMLElement;
@@ -145,6 +149,7 @@ export class GameView {
 
   private readonly actions: GameViewActions;
   private activeTab: 'log' | 'chat' = 'log';
+  private mobileDrawerOpen = false;
   private deployAmount = 1;
   private seenChatCount = 0;
   private liveCombatTimer: number | null = null;
@@ -186,26 +191,36 @@ export class GameView {
     this.activeDot = el('span', { className: 'w-2.5 h-2.5 rounded-full border border-white/60 shrink-0' });
     this.activeName = el('strong', { className: 'text-white truncate max-w-[140px] sm:max-w-[180px]' });
 
-    this.objectiveBtn = el('button', {
-      type: 'button',
-      className:
-        'px-2.5 py-1.5 rounded-lg bg-[#c4a259]/15 hover:bg-[#c4a259]/25 border border-[#c4a259]/45 text-[#edd26f] font-semibold transition',
-      title: 'Abrir Objetivo Secreto (O)',
-      text: '🎯 Objetivo',
-      on: { click: () => actions.onOpenObjective() },
-    });
-    this.surrenderBtn = el('button', {
-      type: 'button',
-      className:
-        'px-2.5 py-1.5 rounded-lg bg-amber-950/75 hover:bg-amber-900/85 border border-amber-500/55 text-amber-200 font-semibold transition cursor-pointer',
-      title: 'Render-se da partida atual',
-      text: '🏳️ Render-se',
-      on: { click: () => actions.onSurrender() },
-    });
+    this.objectiveBtn = el(
+      'button',
+      {
+        type: 'button',
+        className:
+          'px-2 sm:px-2.5 py-1.5 rounded-lg bg-[#c4a259]/15 hover:bg-[#c4a259]/25 border border-[#c4a259]/45 text-[#edd26f] font-semibold transition shrink-0 whitespace-nowrap cursor-pointer',
+        title: 'Abrir Objetivo Secreto (O)',
+        attrs: { 'aria-label': 'Objetivo' },
+        on: { click: () => actions.onOpenObjective() },
+      },
+      el('span', { text: '🎯' }),
+      el('span', { className: 'hidden sm:inline ml-1', text: 'Objetivo' })
+    );
+    this.surrenderBtn = el(
+      'button',
+      {
+        type: 'button',
+        className:
+          'px-2 sm:px-2.5 py-1.5 rounded-lg bg-amber-950/75 hover:bg-amber-900/85 border border-amber-500/55 text-amber-200 font-semibold transition cursor-pointer shrink-0 whitespace-nowrap',
+        title: 'Render-se da partida atual',
+        attrs: { 'aria-label': 'Render-se' },
+        on: { click: () => actions.onSurrender() },
+      },
+      el('span', { text: '🏳️' }),
+      el('span', { className: 'hidden md:inline ml-1', text: 'Render-se' })
+    );
     this.colorblindBtn = el('button', {
       type: 'button',
       className:
-        'px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold transition',
+        'px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold transition shrink-0',
       title: 'Modo daltônico (símbolos nos exércitos)',
       text: '◆',
       on: { click: () => actions.onToggleColorblind() },
@@ -213,26 +228,36 @@ export class GameView {
     this.modeBtn = el('button', {
       type: 'button',
       className:
-        'px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-semibold transition',
+        'px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-semibold transition shrink-0',
       text: '3D',
       on: { click: () => actions.onToggleMapMode() },
     });
-    this.qualityPerfBtn = el('button', {
-      type: 'button',
-      className:
-        'px-2 py-1 rounded-l-md text-[11px] font-bold transition cursor-pointer whitespace-nowrap',
-      title: 'Gráficos: Desempenho (mais leve e fluido)',
-      text: '⚡ Desempenho',
-      on: { click: () => actions.onChangeGraphicsQuality('performance') },
-    });
-    this.qualityHighBtn = el('button', {
-      type: 'button',
-      className:
-        'px-2 py-1 rounded-r-md text-[11px] font-bold transition cursor-pointer whitespace-nowrap',
-      title: 'Gráficos: Qualidade (sombras, partículas e animações completas)',
-      text: '✨ Qualidade',
-      on: { click: () => actions.onChangeGraphicsQuality('quality') },
-    });
+    this.qualityPerfBtn = el(
+      'button',
+      {
+        type: 'button',
+        className:
+          'px-1.5 sm:px-2 py-1 rounded-l-md text-[11px] font-bold transition cursor-pointer whitespace-nowrap',
+        title: 'Gráficos: Desempenho (mais leve e fluido)',
+        attrs: { 'aria-label': 'Desempenho' },
+        on: { click: () => actions.onChangeGraphicsQuality('performance') },
+      },
+      el('span', { text: '⚡' }),
+      el('span', { className: 'hidden xl:inline ml-1', text: 'Desempenho' })
+    );
+    this.qualityHighBtn = el(
+      'button',
+      {
+        type: 'button',
+        className:
+          'px-1.5 sm:px-2 py-1 rounded-r-md text-[11px] font-bold transition cursor-pointer whitespace-nowrap',
+        title: 'Gráficos: Qualidade (sombras, partículas e animações completas)',
+        attrs: { 'aria-label': 'Qualidade' },
+        on: { click: () => actions.onChangeGraphicsQuality('quality') },
+      },
+      el('span', { text: '✨' }),
+      el('span', { className: 'hidden xl:inline ml-1', text: 'Qualidade' })
+    );
     const qualityGroup = el(
       'div',
       {
@@ -351,17 +376,35 @@ export class GameView {
       this.audioPopover.classList.add('hidden');
     });
 
+    this.drawerUnreadDot = el('span', {
+      className:
+        'hidden absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 border border-slate-950',
+    });
+    this.drawerToggleBtn = el(
+      'button',
+      {
+        type: 'button',
+        className:
+          'lg:hidden relative px-2 py-1.5 rounded-lg bg-sky-950/80 hover:bg-sky-900 border border-sky-400/50 text-sky-200 text-xs font-bold shrink-0 cursor-pointer transition',
+        title: 'Abrir jogadores, log e chat',
+        attrs: { 'aria-label': 'Jogadores e Chat', 'aria-expanded': 'false' },
+        on: { click: () => this.toggleMobileDrawer() },
+      },
+      el('span', { text: '👥' }),
+      this.drawerUnreadDot
+    );
+
     this.headerEl = el(
       'header',
       {
         className:
-          'tex-wood-bar shrink-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-[#c4a259]/45 transition-colors duration-300',
+          'tex-wood-bar war-safe-x war-no-scrollbar shrink-0 z-20 flex flex-nowrap lg:flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 border-b border-[#c4a259]/45 overflow-x-auto transition-colors duration-300',
       },
       el(
         'div',
-        { className: 'flex items-center gap-2 min-w-0' },
+        { className: 'flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0' },
         el('span', {
-          className: 'font-extrabold tracking-wider text-[#edd26f] text-base sm:text-lg',
+          className: 'font-extrabold tracking-wider text-[#edd26f] text-sm sm:text-lg',
           text: 'WAR',
         }),
         this.roomBadge,
@@ -370,7 +413,7 @@ export class GameView {
         this.combatActiveBadge,
         el(
           'div',
-          { className: 'flex items-center gap-1.5 text-xs text-slate-300' },
+          { className: 'hidden sm:flex items-center gap-1.5 text-xs text-slate-300' },
           el('span', { className: 'text-slate-400' }, 'Rodada ', this.roundEl),
           el('span', { className: 'text-slate-600', text: '•' }),
           this.activeDot,
@@ -379,7 +422,7 @@ export class GameView {
       ),
       el(
         'div',
-        { className: 'flex items-center gap-1.5 text-xs' },
+        { className: 'flex items-center gap-1 sm:gap-1.5 text-xs shrink-0' },
         this.objectiveBtn,
         this.colorblindBtn,
         this.modeBtn,
@@ -387,16 +430,17 @@ export class GameView {
         el('button', {
           type: 'button',
           className:
-            'hidden sm:inline-flex px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold transition',
+            'hidden sm:inline-flex px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold transition shrink-0',
           title: 'Resetar câmera (R)',
           text: '⌖',
           on: { click: () => actions.onResetCamera() },
         }),
         audioWrapper,
+        this.drawerToggleBtn,
         el('button', {
           type: 'button',
           className:
-            'px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold transition',
+            'px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold transition shrink-0',
           title: 'Regras e Atalhos (H / ?)',
           text: '?',
           on: { click: () => actions.onOpenRules() },
@@ -405,7 +449,7 @@ export class GameView {
         el('button', {
           type: 'button',
           className:
-            'px-2.5 py-1.5 rounded-lg bg-red-950/70 hover:bg-red-900/80 border border-red-800/60 text-red-200 font-semibold transition',
+            'px-2 sm:px-2.5 py-1.5 rounded-lg bg-red-950/70 hover:bg-red-900/80 border border-red-800/60 text-red-200 font-semibold transition shrink-0',
           text: 'Sair',
           on: { click: () => actions.onExitGame() },
         })
@@ -420,7 +464,7 @@ export class GameView {
 
     this.bannerEl = el('div', {
       className:
-        'pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#0b1520]/92 border border-[#c4a259]/40 px-4 py-1 text-center text-[11px] sm:text-xs font-medium text-slate-100 shadow-lg backdrop-blur-sm transition-colors duration-300',
+        'war-top-banner pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#0b1520]/92 border border-[#c4a259]/40 px-3 sm:px-4 py-1 text-center text-[11px] sm:text-xs font-medium text-slate-100 shadow-lg backdrop-blur-sm transition-colors duration-300',
       text: 'Preparando tabuleiro...',
     });
 
@@ -431,13 +475,13 @@ export class GameView {
 
     this.continentBonusCard = el('div', {
       className:
-        'hidden pointer-events-none absolute top-11 left-1/2 -translate-x-1/2 z-30 max-w-[92%] w-[460px] rounded-2xl border-2 border-[#edd26f] bg-[#141008]/95 px-5 py-3.5 shadow-[0_16px_48px_rgba(0,0,0,0.88)] backdrop-blur-md text-center space-y-2',
+        'war-bonus-popup hidden pointer-events-none absolute top-11 left-1/2 -translate-x-1/2 z-30 max-w-[92%] w-[460px] rounded-2xl border-2 border-[#edd26f] bg-[#141008]/95 px-5 py-3.5 shadow-[0_16px_48px_rgba(0,0,0,0.88)] backdrop-blur-md text-center space-y-2',
     });
 
     // Interactive continent spotlight buttons anchored in the bottom-left corner (click to blur the rest of the world).
     this.legendEl = el('div', {
       className:
-        'tex-gunmetal hidden md:flex pointer-events-auto absolute bottom-3 left-3 z-30 max-w-[205px] w-full flex-col gap-1 rounded-xl border border-[#c4a259]/45 px-2.5 py-2 text-[10px] text-slate-100 backdrop-blur-sm shadow-xl',
+        'tex-gunmetal war-continent-legend hidden lg:flex pointer-events-auto absolute bottom-3 left-3 z-30 max-w-[205px] w-full flex-col gap-1 rounded-xl border border-[#c4a259]/45 px-2.5 py-2 text-[10px] text-slate-100 backdrop-blur-sm shadow-xl',
     });
 
     this.hoverName = el('div', { className: 'text-sm font-bold text-[#edd26f]' });
@@ -468,7 +512,7 @@ export class GameView {
       'div',
       {
         className:
-          'w-14 h-14 sm:w-[68px] sm:h-[68px] shrink-0 bg-[#1a2028] border-2 flex items-center justify-center transition-all duration-300 shadow-inner',
+          'war-dock-helmet w-14 h-14 sm:w-[68px] sm:h-[68px] shrink-0 bg-[#1a2028] border-2 flex items-center justify-center transition-all duration-300 shadow-inner',
       },
       this.helmetIconWrap
     );
@@ -487,7 +531,7 @@ export class GameView {
         'div',
         {
           className:
-            'relative w-14 h-11 sm:w-[68px] sm:h-[56px] bg-[#2a2f36] border border-white/5 flex items-center justify-center transition-all duration-300',
+            'war-dock-phase-box relative w-14 h-11 sm:w-[68px] sm:h-[56px] bg-[#2a2f36] border border-white/5 flex items-center justify-center transition-all duration-300',
           title,
         },
         iconWrap,
@@ -528,7 +572,7 @@ export class GameView {
       {
         type: 'button',
         className:
-          'group relative shrink-0 w-[68px] h-14 sm:w-[84px] sm:h-[68px] rounded-md bg-gradient-to-b from-[#232b36] to-[#12171e] hover:from-[#2d3745] hover:to-[#181f28] border-2 border-slate-400/75 hover:border-[#edd26f] flex flex-col items-center justify-center gap-0.5 shadow-[0_2px_0_#334155,0_6px_14px_rgba(0,0,0,0.55)] transition-all duration-200 cursor-pointer',
+          'war-dock-cards group relative shrink-0 w-[68px] h-14 sm:w-[84px] sm:h-[68px] rounded-md bg-gradient-to-b from-[#232b36] to-[#12171e] hover:from-[#2d3745] hover:to-[#181f28] border-2 border-slate-400/75 hover:border-[#edd26f] flex flex-col items-center justify-center gap-0.5 shadow-[0_2px_0_#334155,0_6px_14px_rgba(0,0,0,0.55)] transition-all duration-200 cursor-pointer',
         title: 'Abrir suas cartas de território (C)',
         attrs: { 'aria-label': 'Cartas' },
         on: { click: () => actions.onOpenCards() },
@@ -627,15 +671,15 @@ export class GameView {
       'div',
       {
         className:
-          'tex-gunmetal absolute bottom-2 left-1/2 -translate-x-1/2 z-30 max-w-[97%] w-fit border border-slate-600/85 shadow-[0_14px_40px_rgba(0,0,0,0.88)] backdrop-blur-md overflow-visible rounded-t-lg',
+          'tex-gunmetal war-bottom-dock war-safe-bottom absolute bottom-2 left-1/2 -translate-x-1/2 z-30 max-w-[98%] w-fit border border-slate-600/85 shadow-[0_14px_40px_rgba(0,0,0,0.88)] backdrop-blur-md overflow-visible rounded-t-lg',
       },
       el(
         'div',
-        { className: 'flex flex-wrap sm:flex-nowrap items-stretch gap-1.5 sm:gap-2 p-2' },
+        { className: 'war-dock-row flex flex-nowrap items-stretch gap-1.5 sm:gap-2 p-2' },
         this.helmetTile,
         el(
           'div',
-          { className: 'flex items-start gap-1.5 shrink-0' },
+          { className: 'flex items-start gap-1 sm:gap-1.5 shrink-0' },
           makePhaseSlot(this.phaseTiles.reinforce),
           makePhaseSlot(this.phaseTiles.attack),
           makePhaseSlot(this.phaseTiles.fortify)
@@ -647,7 +691,7 @@ export class GameView {
         'div',
         {
           className:
-            'w-0 min-w-full flex items-center justify-between gap-2.5 px-2.5 py-1 bg-[#0b0e12]/90 border-t border-white/5',
+            'war-dock-status-bar w-0 min-w-full flex items-center justify-between gap-2.5 px-2.5 py-1 bg-[#0b0e12]/90 border-t border-white/5',
         },
         this.dockPlayerName,
         this.dockTimerText,
@@ -767,19 +811,36 @@ export class GameView {
       chatForm
     );
 
-    const sidebar = el(
+    this.sidebarBackdropEl = el('div', {
+      className: 'hidden lg:hidden fixed inset-0 z-[35] bg-black/55 backdrop-blur-[1px]',
+      on: { click: () => this.setMobileDrawerOpen(false) },
+    });
+
+    this.sidebarEl = el(
       'aside',
       {
         className:
-          'tex-gunmetal w-full lg:w-72 shrink-0 border-t lg:border-t-0 lg:border-l border-[#c4a259]/35 flex flex-col max-h-[30vh] lg:max-h-none overflow-hidden z-10',
+          'tex-gunmetal fixed inset-y-0 right-0 z-40 w-72 max-w-[85vw] translate-x-full transition-transform duration-200 lg:static lg:translate-x-0 lg:w-72 shrink-0 border-l border-[#c4a259]/35 flex flex-col overflow-hidden lg:z-10 shadow-2xl lg:shadow-none',
       },
       el(
         'div',
         { className: 'p-3 border-b border-slate-800 shrink-0' },
-        el('h3', {
-          className: 'text-[10px] uppercase tracking-wider font-bold text-slate-400 mb-2',
-          text: 'Exércitos em Campo',
-        }),
+        el(
+          'div',
+          { className: 'flex items-center justify-between gap-2 mb-2' },
+          el('h3', {
+            className: 'text-[10px] uppercase tracking-wider font-bold text-slate-400',
+            text: 'Exércitos em Campo',
+          }),
+          el('button', {
+            type: 'button',
+            className:
+              'lg:hidden px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm leading-none font-bold cursor-pointer',
+            text: '×',
+            attrs: { 'aria-label': 'Fechar painel' },
+            on: { click: () => this.setMobileDrawerOpen(false) },
+          })
+        ),
         this.playersList
       ),
       el(
@@ -801,7 +862,13 @@ export class GameView {
       'div',
       { className: 'h-full w-full flex flex-col overflow-hidden bg-[#060f18]' },
       this.headerEl,
-      el('div', { className: 'flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden' }, main, sidebar),
+      el(
+        'div',
+        { className: 'relative flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden' },
+        main,
+        this.sidebarBackdropEl,
+        this.sidebarEl
+      ),
       this.phaseOverlayEl
     );
 
@@ -817,8 +884,24 @@ export class GameView {
   }
 
   focusChatInput(): void {
+    this.setMobileDrawerOpen(true);
     this.switchTab('chat');
     this.chatInput.focus();
+  }
+
+  private toggleMobileDrawer(): void {
+    this.setMobileDrawerOpen(!this.mobileDrawerOpen);
+  }
+
+  private setMobileDrawerOpen(open: boolean): void {
+    this.mobileDrawerOpen = open;
+    this.sidebarEl.classList.toggle('translate-x-full', !open);
+    this.sidebarEl.classList.toggle('translate-x-0', open);
+    this.sidebarBackdropEl.classList.toggle('hidden', !open);
+    this.drawerToggleBtn.setAttribute('aria-expanded', String(open));
+    if (open) {
+      this.drawerUnreadDot.classList.add('hidden');
+    }
   }
 
   setRoomCode(code: string | null): void {
@@ -839,11 +922,11 @@ export class GameView {
     this.qualityPerfBtn.setAttribute('aria-pressed', String(isPerf));
     this.qualityHighBtn.setAttribute('aria-pressed', String(!isPerf));
     this.qualityPerfBtn.className = isPerf
-      ? 'px-2 py-1 rounded-l-md text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap bg-emerald-500 text-slate-950 shadow'
-      : 'px-2 py-1 rounded-l-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap text-slate-300 hover:text-white hover:bg-slate-800';
+      ? 'px-1.5 sm:px-2 py-1 rounded-l-md text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap bg-emerald-500 text-slate-950 shadow'
+      : 'px-1.5 sm:px-2 py-1 rounded-l-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap text-slate-300 hover:text-white hover:bg-slate-800';
     this.qualityHighBtn.className = !isPerf
-      ? 'px-2 py-1 rounded-r-md text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap bg-[#c4a259] text-slate-950 shadow'
-      : 'px-2 py-1 rounded-r-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap text-slate-300 hover:text-white hover:bg-slate-800';
+      ? 'px-1.5 sm:px-2 py-1 rounded-r-md text-[11px] font-extrabold transition cursor-pointer whitespace-nowrap bg-[#c4a259] text-slate-950 shadow'
+      : 'px-1.5 sm:px-2 py-1 rounded-r-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap text-slate-300 hover:text-white hover:bg-slate-800';
   }
 
   setMuted(muted: boolean): void {
@@ -1098,6 +1181,9 @@ export class GameView {
 
     if (this.activeTab !== 'chat') {
       this.chatUnreadDot.classList.remove('hidden');
+      if (!this.mobileDrawerOpen) {
+        this.drawerUnreadDot.classList.remove('hidden');
+      }
     }
   }
 

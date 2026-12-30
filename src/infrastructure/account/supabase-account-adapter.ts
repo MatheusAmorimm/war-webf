@@ -785,16 +785,20 @@ export class SupabaseAccountAdapter implements AccountPort {
     if (!client || !user) return { ok: false, error: 'Faça login primeiro.' };
     if (!isValidUuid(inviteId)) return { ok: false, error: 'Convite inválido.' };
 
+    // Clear the invite immediately across every UI surface before the round-trip completes.
+    this.emit({ invites: this.state.invites.filter((i) => i.id !== inviteId) });
+
     try {
       const { error } = await withTimeout(
         client.from('room_invites').delete().eq('id', inviteId),
         DEFAULT_REQUEST_TIMEOUT_MS,
         TIMEOUT_MSG
       );
-      if (error) return { ok: false, error: 'Não foi possível dispensar o convite.' };
       await this.fetchSocialData(client, user.id);
+      if (error) return { ok: false, error: 'Não foi possível dispensar o convite.' };
       return { ok: true };
     } catch (err) {
+      await this.fetchSocialData(client, user.id);
       return { ok: false, error: safeErrorText(err, 'Erro ao dispensar convite.') };
     }
   }

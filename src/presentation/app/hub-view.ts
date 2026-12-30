@@ -16,11 +16,12 @@ export interface HubViewActions {
   onResumeSaved(roomCode: string): void;
   onReconnectGuest(room: SavedGuestRoom): void;
   onDismissGuestReconnect(): void;
-  onJoinInvite(roomCode: string): void;
+  onJoinInvite(roomCode: string, inviteId?: string): void;
   onDismissInvite(inviteId: string): void;
   onRespondFriendRequest(friendshipId: string, accept: boolean): void;
   onToggleMute(): void;
   onSwitchAccount(): void;
+  onInstallPwa?(): void;
   onToast(message: string, kind: 'info' | 'success' | 'warn' | 'error'): void;
 }
 
@@ -31,6 +32,7 @@ export class HubView {
   private readonly contentEl: HTMLElement;
   private readonly accountNameEl: HTMLElement;
   private readonly accountSubEl: HTMLElement;
+  private readonly installBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly bellBtn: HTMLButtonElement;
   private readonly bellBadge: HTMLElement;
@@ -52,6 +54,14 @@ export class HubView {
     this.accountSubEl = el('div', {
       className: 'text-[10px] text-amber-200/80 truncate max-w-[160px]',
       text: 'Progresso local',
+    });
+
+    this.installBtn = el('button', {
+      type: 'button',
+      className:
+        'px-3 py-2 rounded-lg bg-gradient-to-r from-[#edd26f] to-emerald-400 hover:brightness-110 text-slate-950 text-xs font-black cursor-pointer transition shadow-lg whitespace-nowrap',
+      text: '📲 Baixar App',
+      on: { click: () => actions.onInstallPwa?.() },
     });
 
     this.muteBtn = el('button', {
@@ -133,7 +143,7 @@ export class HubView {
       'header',
       {
         className:
-          'relative z-30 w-full px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-b from-[#040a12]/90 via-[#040a12]/55 to-transparent',
+          'war-page-header relative z-30 w-full px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-b from-[#040a12]/90 via-[#040a12]/55 to-transparent',
       },
       el(
         'div',
@@ -159,6 +169,7 @@ export class HubView {
       el(
         'div',
         { className: 'flex flex-wrap items-center gap-2.5' },
+        this.installBtn,
         this.muteBtn,
         bellWrapper,
         el(
@@ -208,6 +219,10 @@ export class HubView {
 
   setMuted(muted: boolean): void {
     this.muteBtn.textContent = muted ? '🔇 Mudo' : '🔊 Som';
+  }
+
+  setPwaInstalled(installed: boolean): void {
+    this.installBtn.classList.toggle('hidden', installed);
   }
 
   setAccountState(state: AccountState): void {
@@ -284,7 +299,7 @@ export class HubView {
               on: {
                 click: () => {
                   this.bellPopover.classList.add('hidden');
-                  this.actions.onJoinInvite(inv.roomCode);
+                  this.actions.onJoinInvite(inv.roomCode, inv.id);
                 },
               },
             }),
@@ -427,7 +442,7 @@ export class HubView {
               className:
                 'px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs cursor-pointer',
               text: 'Entrar',
-              on: { click: () => this.actions.onJoinInvite(inv.roomCode) },
+              on: { click: () => this.actions.onJoinInvite(inv.roomCode, inv.id) },
             }),
             el('button', {
               type: 'button',
@@ -454,7 +469,7 @@ export class HubView {
         'button',
         {
           type: 'button',
-          className: `group w-full text-left rounded-xl border ${accentBorder} ${
+          className: `war-menu-card group w-full text-left rounded-xl border ${accentBorder} ${
             primary
               ? 'bg-gradient-to-r from-[#2c210e]/95 via-[#1a150b]/92 to-[#0b1824]/88 px-6 py-5 shadow-[0_12px_40px_rgba(196,162,89,0.28)]'
               : 'bg-[#08131f]/82 hover:bg-[#0f2236]/92 px-5 py-4 shadow-xl'
@@ -509,7 +524,7 @@ export class HubView {
         }),
         el('h2', {
           className:
-            'text-3xl sm:text-5xl font-black tracking-wider text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.85)]',
+            'war-hero-title text-3xl sm:text-5xl font-black tracking-wider text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.85)]',
           text: 'WAR TÁTICO',
         }),
         el('p', {

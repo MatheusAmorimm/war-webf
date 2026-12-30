@@ -108,4 +108,40 @@ test.describe('WAR Tático E2E flows (Auth → Hub → Lobby → Game)', () => {
     await expect(page.getByPlaceholder('A7K9P2')).toHaveValue('ABC999');
     await expect(page.getByText(/Entrar como espectador/i)).toBeVisible();
   });
+
+  test('shows landscape rotation prompt on mobile portrait and adapts HUD drawer on landscape phone', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+
+    // Portrait mobile prompt must appear with PWA install CTA and dismiss cleanly.
+    await expect(page.getByRole('heading', { name: 'Gire o celular para a horizontal' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Baixar App/i }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Continuar na vertical' }).click();
+    await expect(page.getByRole('heading', { name: 'Gire o celular para a horizontal' })).toBeHidden();
+
+    // Rotate to landscape phone viewport and start a local match.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.getByRole('button', { name: /Convidado/i }).click();
+    await expect(page.getByRole('heading', { name: 'HUB DE COMANDO' })).toBeVisible();
+    await page.getByRole('button', { name: /Jogar/i }).first().click();
+    await page.getByRole('button', { name: /Modo Local/i }).click();
+    await page.getByRole('button', { name: 'Iniciar Partida Local' }).click();
+
+    await expect(page.getByRole('heading', { name: 'SUA MISSÃO DE GUERRA' })).toBeVisible();
+    await page.getByRole('button', { name: 'Começar Guerra!' }).click();
+
+    // Mobile drawer toggle should be visible and open/close the players/chat sidebar.
+    const drawerBtn = page.getByRole('button', { name: 'Jogadores e Chat' });
+    await expect(drawerBtn).toBeVisible();
+    await drawerBtn.click();
+    await expect(page.getByRole('button', { name: 'Fechar painel' })).toBeVisible();
+    await page.getByRole('button', { name: 'Fechar painel' }).click();
+
+    expect(pageErrors).toEqual([]);
+  });
 });

@@ -12,17 +12,67 @@ export type AccountModalTab = 'account' | 'history' | 'achievements' | 'friends'
 
 export interface AccountModalCallbacks {
   onToast(message: string, kind: 'info' | 'success' | 'warn' | 'error'): void;
-  onJoinInvite(roomCode: string): void;
+  onJoinInvite(roomCode: string, inviteId?: string): void;
   getActiveRoomCode(): string | null;
 }
 
-const RARITY_STYLES: Readonly<Record<AchievementRarity, { label: string; className: string }>> = {
-  common: { label: 'Comum', className: 'border-slate-600 text-slate-300 bg-slate-800/80' },
-  rare: { label: 'Rara', className: 'border-sky-500/60 text-sky-200 bg-sky-950/70' },
-  epic: { label: 'Épica', className: 'border-purple-500/65 text-purple-200 bg-purple-950/70' },
+const RARITY_STYLES: Readonly<Record<AchievementRarity, { label: string; className: string; cardClassName: string }>> = {
+  common: {
+    label: 'Comum',
+    className: 'border-slate-500/70 text-slate-200 bg-slate-800/85',
+    cardClassName: 'bg-[#0b1928]/88 border-slate-600/60',
+  },
+  rare: {
+    label: 'Rara',
+    className: 'border-sky-400/75 text-sky-200 bg-sky-950/80',
+    cardClassName: 'bg-[#081b2e]/90 border-sky-400/60 shadow-[0_0_20px_rgba(56,189,248,0.18)]',
+  },
+  epic: {
+    label: 'Épica',
+    className: 'border-purple-400/80 text-purple-200 bg-purple-950/80',
+    cardClassName: 'bg-[#1a1030]/90 border-purple-400/65 shadow-[0_0_22px_rgba(192,132,252,0.22)]',
+  },
   legendary: {
     label: 'Lendária',
-    className: 'border-amber-400/80 text-amber-200 bg-amber-950/75',
+    className: 'border-amber-300/90 text-amber-100 bg-amber-900/75',
+    cardClassName: 'bg-[#221707]/92 border-amber-400/80 shadow-[0_0_26px_rgba(251,191,36,0.28)]',
+  },
+};
+
+const TAB_HEADERS: Readonly<
+  Record<AccountModalTab, { kicker: string; title: string; borderClass: string; activeClass: string; kickerClass: string }>
+> = {
+  account: {
+    kicker: 'Identidade Militar',
+    title: 'CONTA DO COMANDANTE',
+    borderClass: 'border-[#edd26f]/55',
+    kickerClass: 'text-[#edd26f]',
+    activeClass:
+      'border-[#edd26f] bg-gradient-to-r from-[#2c210e]/95 to-[#1a150b]/90 text-[#edd26f] shadow-[0_0_18px_rgba(237,210,111,0.28)]',
+  },
+  history: {
+    kicker: 'Arquivo de Campanhas',
+    title: 'PERFIL & HISTÓRICO',
+    borderClass: 'border-sky-400/55',
+    kickerClass: 'text-sky-300',
+    activeClass:
+      'border-sky-400 bg-gradient-to-r from-sky-950/95 to-[#0b1f33]/90 text-sky-200 shadow-[0_0_18px_rgba(56,189,248,0.28)]',
+  },
+  achievements: {
+    kicker: 'Salão de Honrarias',
+    title: 'CONQUISTAS & MEDALHAS',
+    borderClass: 'border-amber-400/55',
+    kickerClass: 'text-amber-300',
+    activeClass:
+      'border-amber-400 bg-gradient-to-r from-amber-950/95 to-[#231707]/90 text-amber-200 shadow-[0_0_18px_rgba(251,191,36,0.28)]',
+  },
+  friends: {
+    kicker: 'Rede de Coalizão',
+    title: 'AMIGOS & CONVITES',
+    borderClass: 'border-emerald-400/55',
+    kickerClass: 'text-emerald-300',
+    activeClass:
+      'border-emerald-400 bg-gradient-to-r from-emerald-950/95 to-[#072118]/90 text-emerald-200 shadow-[0_0_18px_rgba(52,211,153,0.28)]',
   },
 };
 
@@ -48,6 +98,8 @@ function formatDuration(sec: number): string {
 
 export class AccountModal {
   private readonly backdrop: HTMLElement;
+  private readonly headerKickerEl: HTMLElement;
+  private readonly headerTitleEl: HTMLElement;
   private readonly bodyEl: HTMLElement;
   private readonly tabsBar: HTMLElement;
   private readonly account: AccountPort;
@@ -64,46 +116,91 @@ export class AccountModal {
     this.callbacks = callbacks;
     this.state = account.getState();
 
-    this.tabsBar = el('div', { className: 'flex flex-wrap gap-1.5 px-5 pt-3 border-b border-slate-800 bg-[#08121c]' });
-    this.bodyEl = el('div', { className: 'p-5 overflow-y-auto flex-1 space-y-4' });
+    this.headerKickerEl = el('div', {
+      className: 'text-[10px] font-black uppercase tracking-[0.26em] text-[#edd26f]',
+      text: TAB_HEADERS.account.kicker,
+    });
+    this.headerTitleEl = el('h2', {
+      className: 'text-xl sm:text-2xl font-black tracking-[0.12em] text-white drop-shadow',
+      text: TAB_HEADERS.account.title,
+    });
+
+    this.tabsBar = el('div', { className: 'flex flex-wrap gap-2' });
+    this.bodyEl = el('div', {
+      className:
+        'rounded-2xl border border-[#edd26f]/55 bg-[#07131f]/86 backdrop-blur-md shadow-[0_24px_70px_rgba(0,0,0,0.8)] p-5 sm:p-7 space-y-5',
+    });
 
     const closeBtn = el('button', {
       type: 'button',
-      className: 'px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold',
-      text: 'Fechar',
+      className:
+        'px-3.5 py-2 rounded-lg bg-[#091522]/85 hover:bg-[#12263b] border border-slate-500/55 hover:border-[#edd26f]/70 text-slate-100 text-xs font-bold cursor-pointer transition backdrop-blur-md',
+      text: '← Fechar',
       on: { click: () => this.close() },
     });
 
-    const header = el(
-      'div',
-      { className: 'tex-wood-bar px-5 py-3.5 border-b border-[#c4a259]/45 flex items-center justify-between gap-3 shrink-0' },
+    const topBar = el(
+      'header',
+      {
+        className:
+          'war-page-header relative z-30 w-full px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-b from-[#040a12]/90 via-[#040a12]/55 to-transparent',
+      },
       el(
         'div',
-        undefined,
-        el('h2', { className: 'text-base sm:text-lg font-extrabold tracking-wide text-[#edd26f]', text: 'CONTA, HISTÓRICO & AMIGOS' }),
-        el('p', { className: 'text-[11px] text-slate-400', text: 'Progresso sincronizado com Supabase + fallback local' })
+        { className: 'flex items-center gap-3.5' },
+        el('div', {
+          className:
+            'w-11 h-11 rounded-xl bg-gradient-to-br from-[#edd26f] via-[#c4a259] to-[#6f501c] flex items-center justify-center text-[#140e07] font-black text-2xl shadow-[0_0_24px_rgba(196,162,89,0.5)] border border-[#f8e7a0]/70',
+          text: 'W',
+        }),
+        el('div', undefined, this.headerKickerEl, this.headerTitleEl)
       ),
       closeBtn
     );
 
-    const dialog = el(
+    const footerBar = el(
       'div',
       {
-        className: 'tex-gunmetal w-full max-w-3xl max-h-[86vh] rounded-2xl border border-[#c4a259]/50 shadow-2xl flex flex-col overflow-hidden',
-        on: { click: (e) => e.stopPropagation() },
+        className:
+          'w-full flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300/80 border-t border-white/10 pt-3 mt-auto',
       },
-      header,
-      this.tabsBar,
-      this.bodyEl
+      el('span', { text: 'Progresso sincronizado com Supabase + fallback local seguro' }),
+      el('span', { className: 'text-[#edd26f] font-bold', text: 'WAR Tático — Dossiê do Comandante' })
     );
+
+    const pageShell = el(
+      'div',
+      {
+        className:
+          'relative z-20 flex-1 w-full max-w-5xl mx-auto px-5 sm:px-8 pb-8 pt-2 flex flex-col gap-5',
+      },
+      this.tabsBar,
+      this.bodyEl,
+      footerBar
+    );
+
+    const bgOverlay = el('div', {
+      className:
+        'pointer-events-none fixed inset-0 z-10 bg-gradient-to-r from-[#040a12]/90 via-[#05101c]/66 to-[#040a12]/80',
+    });
+    const bgBottomFade = el('div', {
+      className:
+        'pointer-events-none fixed inset-0 z-10 bg-gradient-to-t from-[#040a12]/94 via-transparent to-[#040a12]/58',
+    });
 
     this.backdrop = el(
       'div',
       {
-        className: 'hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4',
-        on: { click: () => this.close() },
+        className:
+          'hidden fixed inset-0 z-50 overflow-y-auto flex flex-col bg-[#040a12] bg-cover bg-center bg-no-repeat',
+        style: {
+          backgroundImage: "url('/images/dossier-bg.jpg')",
+        },
       },
-      dialog
+      bgOverlay,
+      bgBottomFade,
+      topBar,
+      pageShell
     );
 
     root.appendChild(this.backdrop);
@@ -134,6 +231,12 @@ export class AccountModal {
   }
 
   private render(): void {
+    const meta = TAB_HEADERS[this.activeTab];
+    this.headerKickerEl.textContent = meta.kicker;
+    this.headerKickerEl.className = `text-[10px] font-black uppercase tracking-[0.26em] ${meta.kickerClass}`;
+    this.headerTitleEl.textContent = meta.title;
+    this.bodyEl.className = `rounded-2xl border ${meta.borderClass} bg-[#07131f]/86 backdrop-blur-md shadow-[0_24px_70px_rgba(0,0,0,0.8)] p-5 sm:p-7 space-y-5`;
+
     this.renderTabs();
     clearChildren(this.bodyEl);
 
@@ -174,12 +277,13 @@ export class AccountModal {
 
     for (const tab of tabs) {
       const active = this.activeTab === tab.id;
+      const meta = TAB_HEADERS[tab.id];
       this.tabsBar.append(
         el('button', {
           type: 'button',
           className: active
-            ? 'px-3.5 py-2 rounded-t-lg bg-[#152536] border border-b-0 border-[#c4a259]/60 text-[#edd26f] text-xs font-extrabold'
-            : 'px-3.5 py-2 rounded-t-lg text-slate-400 hover:text-slate-200 text-xs font-bold',
+            ? `px-4 py-2.5 rounded-xl border text-xs font-black tracking-wide uppercase backdrop-blur-md cursor-pointer transition ${meta.activeClass}`
+            : 'px-4 py-2.5 rounded-xl border border-slate-700/70 bg-[#08131f]/75 hover:bg-[#0f2236]/90 text-slate-300 hover:text-white text-xs font-bold tracking-wide uppercase backdrop-blur-md cursor-pointer transition',
           text: tab.label,
           on: {
             click: () => {
@@ -444,44 +548,46 @@ export class AccountModal {
     const winRate = total > 0 ? Math.round((wins / total) * 100) : 0;
     const totalConquests = history.reduce((sum, h) => sum + h.conquests, 0);
 
-    const statCard = (label: string, value: string) =>
+    const statCard = (label: string, value: string, cardStyle: string, valueStyle: string) =>
       el(
         'div',
-        { className: 'rounded-xl bg-[#08121c] border border-slate-800 p-3 text-center' },
-        el('div', { className: 'text-xl font-black text-[#edd26f]', text: value }),
-        el('div', { className: 'text-[10px] uppercase tracking-wider text-slate-400 font-bold', text: label })
+        { className: `rounded-xl border p-3.5 text-center shadow-lg ${cardStyle}` },
+        el('div', { className: `text-2xl font-black font-mono ${valueStyle}`, text: value }),
+        el('div', { className: 'text-[10px] uppercase tracking-wider text-slate-300 font-bold mt-0.5', text: label })
       );
 
     this.bodyEl.append(
       el(
         'div',
-        { className: 'grid grid-cols-2 sm:grid-cols-4 gap-2.5' },
-        statCard('Partidas', String(total)),
-        statCard('Vitórias', String(wins)),
-        statCard('Taxa Vitória', `${winRate}%`),
-        statCard('Conquistas', String(totalConquests))
+        { className: 'grid grid-cols-2 sm:grid-cols-4 gap-3' },
+        statCard('Partidas', String(total), 'bg-sky-950/45 border-sky-400/45', 'text-sky-300'),
+        statCard('Vitórias', String(wins), 'bg-emerald-950/45 border-emerald-400/45', 'text-emerald-300'),
+        statCard('Taxa Vitória', `${winRate}%`, 'bg-[#211a08]/70 border-[#edd26f]/50', 'text-[#edd26f]'),
+        statCard('Conquistas', String(totalConquests), 'bg-amber-950/45 border-amber-400/45', 'text-amber-300')
       )
     );
 
     if (history.length === 0) {
       this.bodyEl.append(
         el('div', {
-          className: 'rounded-xl bg-[#08121c] border border-slate-800 p-6 text-center text-xs text-slate-400',
+          className: 'rounded-xl bg-[#06101a]/90 border border-slate-700/80 p-8 text-center text-xs text-slate-300',
           text: 'Nenhuma partida registrada ainda. Conclua uma guerra para preencher seu histórico!',
         })
       );
       return;
     }
 
-    const list = el('div', { className: 'space-y-2' });
+    const list = el('div', { className: 'space-y-2.5' });
     for (const item of history) {
       const pal = ARMY_PALETTE[item.selfEmpireColor];
       list.append(
         el(
           'div',
           {
-            className: `rounded-xl bg-[#08121c] border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 ${
-              item.selfWon ? 'border-emerald-500/45' : 'border-slate-800'
+            className: `rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-2 transition ${
+              item.selfWon
+                ? 'border-emerald-500/55 bg-emerald-950/25'
+                : 'border-rose-500/40 bg-rose-950/20'
             }`,
           },
           el(
@@ -491,23 +597,23 @@ export class AccountModal {
               'div',
               { className: 'flex items-center gap-2 text-xs font-extrabold' },
               el('span', {
-                className: item.selfWon ? 'text-emerald-300' : 'text-slate-300',
+                className: item.selfWon ? 'text-emerald-300' : 'text-rose-300',
                 text: item.selfWon ? '🏆 VITÓRIA' : '⚔️ DERROTA',
               }),
               el('span', { style: { color: pal.emblem }, text: `• ${pal.empire}` }),
               el('span', {
-                className: 'text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold uppercase',
+                className: 'text-[10px] px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-700 text-slate-200 font-semibold uppercase',
                 text: item.mode === 'online' ? 'Online' : 'Local',
               })
             ),
             el('div', {
-              className: 'text-[11px] text-slate-400',
+              className: 'text-[11px] text-slate-300/85',
               text: `Vencedor: ${item.winnerName} • ${item.rounds} rodadas • ${formatDuration(item.durationSec)} • ${formatDate(item.endedAt)}`,
             })
           ),
           el(
             'div',
-            { className: 'flex items-center gap-2 text-[11px] font-mono text-slate-300 shrink-0' },
+            { className: 'flex items-center gap-2.5 text-[11px] font-mono text-slate-200 shrink-0' },
             el('span', { title: 'Batalhas', text: `⚔${item.battles}` }),
             el('span', { title: 'Conquistas', text: `🚩${item.conquests}` }),
             el('span', { title: 'Eliminações', text: `💀${item.eliminations}` }),
@@ -552,10 +658,10 @@ export class AccountModal {
         el(
           'div',
           {
-            className: `rounded-xl border p-3 flex items-start gap-3 ${
+            className: `rounded-xl border p-3.5 flex items-start gap-3 transition ${
               unlockedAt
-                ? 'bg-[#122233] border-[#c4a259]/55 shadow'
-                : 'bg-[#070f17] border-slate-800/80 opacity-55'
+                ? rarity.cardClassName
+                : 'bg-[#060f19]/80 border-slate-800/80 opacity-55'
             }`,
           },
           el('div', {
@@ -635,7 +741,8 @@ export class AccountModal {
         el('button', {
           type: 'submit',
           disabled: this.busy,
-          className: 'px-4 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-50 text-slate-950 font-extrabold text-xs shrink-0',
+          className:
+            'px-4 py-2 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 disabled:opacity-50 text-slate-950 font-black text-xs shrink-0 cursor-pointer transition shadow',
           text: '+ Adicionar',
         })
       )
@@ -663,9 +770,8 @@ export class AccountModal {
                 text: 'Entrar',
                 on: {
                   click: () => {
-                    void this.account.dismissRoomInvite(inv.id);
                     this.close();
-                    this.callbacks.onJoinInvite(inv.roomCode);
+                    this.callbacks.onJoinInvite(inv.roomCode, inv.id);
                   },
                 },
               }),
