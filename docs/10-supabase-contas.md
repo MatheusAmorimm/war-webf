@@ -23,6 +23,10 @@ O plano **Free** do Supabase e o plano **Hobby** da Vercel **não pedem cartão 
 1. Execute [`supabase/migrations/001_accounts_history_achievements_friends.sql`](../supabase/migrations/001_accounts_history_achievements_friends.sql).
 2. Execute [`supabase/migrations/002_lgpd_pgcrypto_avatars_moderation.sql`](../supabase/migrations/002_lgpd_pgcrypto_avatars_moderation.sql).
 3. Execute [`supabase/migrations/003_fix_match_history_rls_and_stats.sql`](../supabase/migrations/003_fix_match_history_rls_and_stats.sql).
+4. Execute [`supabase/migrations/004_fix_account_delete_auth_user.sql`](../supabase/migrations/004_fix_account_delete_auth_user.sql).
+
+### O que a Migration `004` corrige (Exclusão completa LGPD)
+- Atualiza `public.delete_my_account_data()` para remover também o registro em `auth.users` (além de `public.profiles`), garantindo que o mesmo e-mail possa se recadastrar e receber o e-mail de confirmação mesmo quando o fallback RPC for usado.
 
 ### O que a Migration `003` corrige (Histórico & Stats)
 - **Fim da recursão infinita de RLS (`42P17`):** substitui as policies mutuamente recursivas entre `public.matches` e `public.match_participants` por helpers `SECURITY DEFINER` no schema não exposto `private` (`private.is_match_participant` e `private.is_match_creator`), estritamente restritos a `(select auth.uid())`.

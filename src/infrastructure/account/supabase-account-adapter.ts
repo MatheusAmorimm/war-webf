@@ -146,6 +146,15 @@ function translateAuthError(message: string): string {
     return 'A senha precisa ter 8+ caracteres, maiúscula, minúscula, número e símbolo.';
   }
   if (lower.includes('email not confirmed')) return 'Confirme seu e-mail antes de entrar.';
+  if (lower.includes('email rate limit') || lower.includes('over_email_send_rate_limit')) {
+    return 'Limite de envio de e-mails atingido. Aguarde alguns minutos e tente novamente.';
+  }
+  if (lower.includes('only request this after')) {
+    return 'Aguarde 60 segundos antes de solicitar outro e-mail.';
+  }
+  if (lower.includes('error sending confirmation')) {
+    return 'Erro ao enviar e-mail de confirmação. Verifique a configuração SMTP (Resend) no Supabase.';
+  }
   if (lower.includes('duplicate key') || lower.includes('unique')) return 'Este nome de usuário já está em uso.';
   return message;
 }
@@ -556,6 +565,7 @@ export class SupabaseAccountAdapter implements AccountPort {
           email: params.email.trim(),
           password: params.password,
           options: {
+            ...(typeof window !== 'undefined' ? { emailRedirectTo: window.location.origin } : {}),
             data: {
               username,
               display_name: displayName,
@@ -567,6 +577,14 @@ export class SupabaseAccountAdapter implements AccountPort {
       );
       if (error) {
         return { ok: false, error: translateAuthError(error.message) };
+      }
+      // Supabase GoTrue returns HTTP 200 with empty identities and sends NO email if the email already exists in auth.users.
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        return {
+          ok: false,
+          error:
+            'Este e-mail já está registrado no Supabase Auth. Faça login ou exclua o usuário antigo em Authentication → Users.',
+        };
       }
       if (data.user && data.session) {
         this.authUser = data.user;
