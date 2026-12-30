@@ -50,9 +50,6 @@ export function el<K extends keyof HTMLElementTagNameMap>(
     if (options.type !== undefined && 'type' in node) {
       (node as HTMLInputElement | HTMLButtonElement).type = options.type;
     }
-    if (options.value !== undefined && 'value' in node) {
-      (node as HTMLInputElement | HTMLSelectElement).value = options.value;
-    }
     if (options.placeholder !== undefined && 'placeholder' in node) {
       (node as HTMLInputElement).placeholder = options.placeholder;
     }
@@ -81,14 +78,22 @@ export function el<K extends keyof HTMLElementTagNameMap>(
         }
       }
     }
-    if (options.ref) {
-      options.ref(node);
-    }
   }
 
   for (const child of children) {
     if (child === null || child === undefined || child === false) continue;
     node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+
+  // Apply value & ref AFTER appending children so <select> elements honor their initial value
+  // once <option> elements exist in the DOM.
+  if (options) {
+    if (options.value !== undefined && 'value' in node) {
+      (node as HTMLInputElement | HTMLSelectElement).value = options.value;
+    }
+    if (options.ref) {
+      options.ref(node);
+    }
   }
 
   return node;

@@ -47,6 +47,17 @@ test.describe('Fronteira Global E2E flows (Auth → Hub → Lobby → Game)', ()
     await expect(page.getByText('Remanejamento (RN-40)')).toBeVisible();
     await expect(page.getByText('Tempo por turno (RN-71)')).toBeVisible();
 
+    // Regression: <select> empire & difficulty dropdowns must preserve distinct configured values
+    // (previously defaulted to "Alexandre — Macedônia (Laranja)" / "Fácil" because el() set value before appending options).
+    const empireSelectValues = await page
+      .locator('select:visible')
+      .evaluateAll((nodes) =>
+        nodes
+          .map((n) => (n as HTMLSelectElement).value)
+          .filter((v) => ['orange', 'blue', 'brown', 'purple', 'green', 'red', 'white', 'yellow'].includes(v))
+      );
+    expect(empireSelectValues).toEqual(['blue', 'red', 'green']);
+
     // Offensive/extremist name must be blocked before match starts.
     const nameInput = page.locator('input[type="text"]:visible').first();
     await nameInput.fill('Hitler');
