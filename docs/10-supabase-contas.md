@@ -38,13 +38,14 @@ O plano **Free** do Supabase e o plano **Hobby** da Vercel **não pedem cartão 
 
 ## 3. Política de Senhas (Configurar também no painel do Supabase Auth)
 
-O app exige e valida em tempo real:
+O app exige e valida em tempo real (alinhado ao Supabase Auth):
 - **Mínimo de 8 caracteres**
 - **1 letra maiúscula (`A-Z`)**
 - **1 letra minúscula (`a-z`)**
-- **1 símbolo especial (`#`, `@` ou `!`)**
+- **1 número (`0-9`)**
+- **1 símbolo especial (`!@#$%&*...` — conjunto ASCII padrão do Supabase Auth)**
 
-No Supabase Dashboard → **Authentication → Providers → Email**, configure **Minimum password length = 8** e ative requisitos de maiúscula/minúscula/símbolo para espelhar a validação no servidor.
+No Supabase Dashboard → **Authentication → Providers → Email**, configure **Minimum password length = 8** e selecione **Lowercase, uppercase, digits and symbols** para espelhar exatamente a validação do cliente.
 
 ---
 

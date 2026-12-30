@@ -12,6 +12,7 @@ import {
 } from '@/presentation/i18n/translations';
 import { createHoneypotField, createSubmitGuard } from '@/presentation/ui/anti-bot';
 import { clearChildren, el } from '@/presentation/ui/dom';
+import { createPasswordChecklist } from '@/presentation/ui/password-checklist';
 
 export interface AuthViewActions {
   onAuthenticated(): void;
@@ -361,7 +362,7 @@ export class AuthView {
       placeholder:
         this.mode === 'login'
           ? tr('Sua senha', 'Your password')
-          : tr('8+ chars, A-Z, a-z e # @ !', '8+ chars, A-Z, a-z & # @ !'),
+          : tr('8+ chars, A-Z, a-z, 0-9 e símbolo', '8+ chars, A-Z, a-z, 0-9 & symbol'),
       className: inputStyle,
     });
     const userInput = el('input', {
@@ -379,14 +380,7 @@ export class AuthView {
       className: inputStyle,
     });
 
-    const checklistEl = el('div', {
-      className: 'grid grid-cols-2 gap-1.5 text-[10px] font-bold pt-0.5',
-    });
-    const ruleLen = el('span', { text: tr('○ 8+ caracteres', '○ 8+ chars') });
-    const ruleUpper = el('span', { text: tr('○ Letra maiúscula', '○ Uppercase (A-Z)') });
-    const ruleLower = el('span', { text: tr('○ Letra minúscula', '○ Lowercase (a-z)') });
-    const ruleSpec = el('span', { text: tr('○ Símbolo (#, @ ou !)', '○ Symbol (#, @ or !)') });
-    checklistEl.append(ruleLen, ruleUpper, ruleLower, ruleSpec);
+    const passwordChecklist = createPasswordChecklist();
 
     const submitBtn = el('button', {
       type: 'submit',
@@ -404,15 +398,7 @@ export class AuthView {
 
     const updateChecklist = () => {
       if (this.mode !== 'signup') return;
-      const res = validatePassword(passInput.value);
-      const apply = (node: HTMLElement, ok: boolean, label: string) => {
-        node.textContent = `${ok ? '✓' : '○'} ${label}`;
-        node.className = ok ? 'text-emerald-300' : 'text-slate-400';
-      };
-      apply(ruleLen, res.minLength, tr('8+ caracteres', '8+ chars'));
-      apply(ruleUpper, res.hasUpper, tr('Letra maiúscula', 'Uppercase (A-Z)'));
-      apply(ruleLower, res.hasLower, tr('Letra minúscula', 'Lowercase (a-z)'));
-      apply(ruleSpec, res.hasSpecial, tr('Símbolo (#, @ ou !)', 'Symbol (#, @ or !)'));
+      passwordChecklist.update(passInput.value);
     };
     passInput.addEventListener('input', updateChecklist);
     updateChecklist();
@@ -456,8 +442,8 @@ export class AuthView {
               if (!validatePassword(passInput.value).valid) {
                 this.feedback = {
                   text: tr(
-                    'A senha precisa ter 8+ caracteres, maiúscula, minúscula e símbolo (#, @ ou !).',
-                    'Password requires 8+ chars, uppercase, lowercase, and a symbol (#, @, or !).'
+                    'A senha precisa ter 8+ caracteres, maiúscula, minúscula, número e símbolo.',
+                    'Password requires 8+ chars, uppercase, lowercase, a digit, and a symbol.'
                   ),
                   kind: 'error',
                 };
@@ -534,7 +520,7 @@ export class AuthView {
         { className: 'block space-y-1' },
         el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('Senha', 'Password') }),
         passInput,
-        this.mode === 'signup' ? checklistEl : ''
+        this.mode === 'signup' ? passwordChecklist.element : ''
       ),
       submitBtn,
       this.mode === 'signup'

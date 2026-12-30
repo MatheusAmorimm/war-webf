@@ -97,16 +97,25 @@ describe('Security hardening (SQLi, XSS, code injection, timeouts)', () => {
     expect(apiFiles.some((f) => f.toLowerCase().includes('admin'))).toBe(false);
   });
 
-  it('enforces strong password complexity (8+, uppercase, lowercase, # @ !)', () => {
+  it('enforces strong password complexity (8+, uppercase, lowercase, digit, and symbol)', () => {
     expect(validatePassword('Abcdef1!').valid).toBe(true);
     expect(validatePassword('Strong@9').valid).toBe(true);
-    expect(validatePassword('Fronteira#').valid).toBe(true);
+    expect(validatePassword('Fronteira1$').valid).toBe(true);
+    expect(validatePassword('Global_2026').valid).toBe(true);
 
     expect(validatePassword('Ab1!').valid).toBe(false); // too short
-    expect(validatePassword('abcdefg!').valid).toBe(false); // missing upper
-    expect(validatePassword('ABCDEFG!').valid).toBe(false); // missing lower
-    expect(validatePassword('Abcdefgh$').valid).toBe(false); // invalid special (must be # @ !)
-    expect(validatePassword('Abcdef12').valid).toBe(false); // missing special
+    expect(validatePassword('abcdef1!').valid).toBe(false); // missing upper
+    expect(validatePassword('ABCDEF1!').valid).toBe(false); // missing lower
+    expect(validatePassword('Fronteira#').valid).toBe(false); // missing digit
+    expect(validatePassword('Abcdef12').valid).toBe(false); // missing symbol
+    expect(validatePassword('Abcdef1 ').valid).toBe(false); // space is not a symbol
+
+    const partial = validatePassword('Fronteira#');
+    expect(partial.minLength).toBe(true);
+    expect(partial.hasUpper).toBe(true);
+    expect(partial.hasLower).toBe(true);
+    expect(partial.hasDigit).toBe(false);
+    expect(partial.hasSpecial).toBe(true);
   });
 
   it('blocks hate figures, profanity, and leetspeak while allowing all territory names', () => {

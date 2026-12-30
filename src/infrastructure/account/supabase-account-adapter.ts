@@ -117,8 +117,11 @@ function translateAuthError(message: string): string {
   const lower = message.toLowerCase();
   if (lower.includes('invalid login credentials')) return 'E-mail ou senha incorretos.';
   if (lower.includes('already registered')) return 'Este e-mail já está cadastrado.';
-  if (lower.includes('password should be at least')) {
-    return 'A senha precisa ter 8+ caracteres, maiúscula, minúscula e símbolo (#, @ ou !).';
+  if (
+    lower.includes('password should be at least') ||
+    lower.includes('password should contain')
+  ) {
+    return 'A senha precisa ter 8+ caracteres, maiúscula, minúscula, número e símbolo.';
   }
   if (lower.includes('email not confirmed')) return 'Confirme seu e-mail antes de entrar.';
   if (lower.includes('duplicate key') || lower.includes('unique')) return 'Este nome de usuário já está em uso.';
@@ -447,7 +450,7 @@ export class SupabaseAccountAdapter implements AccountPort {
     if (!pwdCheck.valid) {
       return {
         ok: false,
-        error: 'A senha precisa ter 8+ caracteres, maiúscula, minúscula e símbolo (#, @ ou !).',
+        error: 'A senha precisa ter 8+ caracteres, maiúscula, minúscula, número e símbolo.',
       };
     }
 

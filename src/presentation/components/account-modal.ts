@@ -26,6 +26,7 @@ import {
   type AvatarPresetId,
 } from '@/presentation/ui/avatars';
 import { clearChildren, copyToClipboard, el } from '@/presentation/ui/dom';
+import { createPasswordChecklist } from '@/presentation/ui/password-checklist';
 
 export type AccountModalTab = 'account' | 'history' | 'achievements' | 'friends';
 
@@ -856,11 +857,18 @@ export class AccountModal {
       placeholder:
         this.authMode === 'login'
           ? tr('Sua senha', 'Your password')
-          : tr('8+ chars, A-Z, a-z e # @ !', '8+ chars, A-Z, a-z & # @ !'),
+          : tr('8+ chars, A-Z, a-z, 0-9 e símbolo', '8+ chars, A-Z, a-z, 0-9 & symbol'),
       className: inputStyle,
     });
     const userInput = el('input', { type: 'text', maxLength: 16, attrs: { required: '' }, placeholder: 'general_alex', className: inputStyle });
     const nameInput = el('input', { type: 'text', maxLength: MAX_PLAYER_NAME_LENGTH, attrs: { required: '' }, placeholder: 'General Alex', className: inputStyle });
+    const passwordChecklist = createPasswordChecklist();
+    const updateChecklist = () => {
+      if (this.authMode !== 'signup') return;
+      passwordChecklist.update(passInput.value);
+    };
+    passInput.addEventListener('input', updateChecklist);
+    updateChecklist();
 
     this.bodyEl.append(
       this.renderAvatarPicker(this.draftAvatarPreset, this.draftAvatarPhoto, (preset, photo) => {
@@ -891,8 +899,8 @@ export class AccountModal {
                 if (!validatePassword(passInput.value).valid) {
                   this.feedback = {
                     text: tr(
-                      'A senha precisa ter 8+ caracteres, maiúscula, minúscula e símbolo (#, @ ou !).',
-                      'Password requires 8+ chars, uppercase, lowercase, and a symbol (#, @, or !).'
+                      'A senha precisa ter 8+ caracteres, maiúscula, minúscula, número e símbolo.',
+                      'Password requires 8+ chars, uppercase, lowercase, a digit, and a symbol.'
                     ),
                     kind: 'error',
                   };
@@ -939,7 +947,13 @@ export class AccountModal {
             )
           : '',
         el('label', { className: 'block space-y-1' }, el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('E-mail', 'Email') }), emailInput),
-        el('label', { className: 'block space-y-1' }, el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('Senha', 'Password') }), passInput),
+        el(
+          'label',
+          { className: 'block space-y-1.5' },
+          el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('Senha', 'Password') }),
+          passInput,
+          this.authMode === 'signup' ? passwordChecklist.element : ''
+        ),
         el(
           'div',
           { className: 'flex justify-end pt-1' },
