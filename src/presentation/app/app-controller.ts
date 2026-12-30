@@ -1193,6 +1193,11 @@ export class AppController {
       }
     }
 
+    // Safety net: ensure matches concluding via game.snapshot (resync/reconnect) are also recorded.
+    if (view.winner && !this.hasRecordedMatch) {
+      this.recordCompletedMatch(view);
+    }
+
     this.gameView.syncChat(snap.chat);
 
     const active = view.players[view.currentPlayerIndex];
@@ -1300,7 +1305,15 @@ export class AppController {
         }),
       })
       .then((res) => {
-        if (!res.ok || !res.data?.length) return;
+        if (!res.ok) {
+          console.warn('Falha ao salvar histórico da partida:', res.error);
+          this.modals.showToast(
+            `⚠️ Não foi possível salvar o histórico na nuvem: ${res.error ?? 'erro desconhecido'}`,
+            'warn'
+          );
+          return;
+        }
+        if (!res.data?.length) return;
         for (const achId of res.data) {
           const def = ACHIEVEMENT_BY_ID[achId];
           this.modals.showToast(`🏆 Conquista desbloqueada: ${def.icon} ${def.title}!`, 'success');

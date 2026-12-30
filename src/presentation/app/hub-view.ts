@@ -1,4 +1,5 @@
 import { ACHIEVEMENT_CATALOG } from '@/application/account/achievements';
+import { computePlayerCareerStats } from '@/application/account/player-stats';
 import type { AccountState } from '@/application/ports/account-port';
 import type { ArmyColor } from '@/domain/model/rules';
 import type { AccountModalTab } from '@/presentation/components/account-modal';
@@ -394,9 +395,12 @@ export class HubView {
   private render(): void {
     clearChildren(this.contentEl);
     const state = this.accountState;
-    const totalMatches = state?.history.length ?? 0;
-    const totalWins = state?.history.filter((h) => h.selfWon).length ?? 0;
-    const winRate = totalMatches > 0 ? Math.round((totalWins / totalMatches) * 100) : 0;
+    const career = computePlayerCareerStats(state?.history ?? []);
+    const totalMatches = career.totalMatches;
+    const totalWins = career.wins;
+    const winRate = career.winRate;
+    const totalConquests = career.totalConquests;
+    const totalBattles = career.totalBattles;
     const unlockedCount = state?.achievements.length ?? 0;
     const achTotal = ACHIEVEMENT_CATALOG.length;
     const achPct = Math.round((unlockedCount / achTotal) * 100);
@@ -690,6 +694,18 @@ export class HubView {
             { className: 'rounded-lg bg-[#0a1b2d]/90 border border-slate-700/70 p-2.5' },
             el('div', { className: 'text-2xl font-black text-[#edd26f] font-mono', text: `${winRate}%` }),
             el('div', { className: 'text-[10px] uppercase tracking-wider text-slate-400', text: tr('Vitórias', 'Wins') })
+          ),
+          el(
+            'div',
+            { className: 'rounded-lg bg-[#0a1b2d]/90 border border-slate-700/70 p-2.5' },
+            el('div', { className: 'text-xl font-black text-amber-300 font-mono', text: String(totalConquests) }),
+            el('div', { className: 'text-[10px] uppercase tracking-wider text-slate-400', text: tr('Conquistas', 'Conquests') })
+          ),
+          el(
+            'div',
+            { className: 'rounded-lg bg-[#0a1b2d]/90 border border-slate-700/70 p-2.5' },
+            el('div', { className: 'text-xl font-black text-rose-300 font-mono', text: String(totalBattles) }),
+            el('div', { className: 'text-[10px] uppercase tracking-wider text-slate-400', text: tr('Batalhas', 'Battles') })
           )
         ),
         state?.profile

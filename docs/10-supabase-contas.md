@@ -22,6 +22,11 @@ O plano **Free** do Supabase e o plano **Hobby** da Vercel **não pedem cartão 
 
 1. Execute [`supabase/migrations/001_accounts_history_achievements_friends.sql`](../supabase/migrations/001_accounts_history_achievements_friends.sql).
 2. Execute [`supabase/migrations/002_lgpd_pgcrypto_avatars_moderation.sql`](../supabase/migrations/002_lgpd_pgcrypto_avatars_moderation.sql).
+3. Execute [`supabase/migrations/003_fix_match_history_rls_and_stats.sql`](../supabase/migrations/003_fix_match_history_rls_and_stats.sql).
+
+### O que a Migration `003` corrige (Histórico & Stats)
+- **Fim da recursão infinita de RLS (`42P17`):** substitui as policies mutuamente recursivas entre `public.matches` e `public.match_participants` por helpers `SECURITY DEFINER` no schema não exposto `private` (`private.is_match_participant` e `private.is_match_creator`), estritamente restritos a `(select auth.uid())`.
+- **RPC `public.get_my_match_history(p_limit)`:** retorna o histórico de partidas com `winner_name` descriptografado e todas as estatísticas do jogador (`battles`, `conquests`, `eliminations`, `cards_traded`, `armies_lost_attacking`, `armies_inflicted`).
 
 ### O que a Migration `002` entrega (LGPD & Segurança)
 - **Criptografia em repouso (`pgcrypto` + AES-256):** nomes de exibição (`display_name_enc`), fotos de perfil (`avatar_photo_enc`), vencedores (`winner_name_enc`) e nomes de participantes (`seat_name_enc`) são criptografados com chave de 256 bits via schema não exposto `private` (prefere **Supabase Vault** `fg_pii_encryption_key` quando configurado).

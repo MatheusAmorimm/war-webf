@@ -41,7 +41,7 @@ const matchPayloadSchema = z
     victoryMode: z.enum(['objective', 'domination']),
     winnerName: z.string().trim().min(1).max(16),
     winnerColor: armyColorSchema,
-    rounds: z.number().int().min(1).max(500),
+    rounds: z.number().int().min(1).max(5000),
     durationSec: z.number().int().min(0).max(86400),
     participants: z.array(participantSchema).min(2).max(6),
     unlockedAchievements: z.array(z.string().trim().regex(/^[a-z0-9_]{1,48}$/)).max(24),
@@ -184,12 +184,15 @@ export async function POST(request: Request): Promise<Response> {
       armies_inflicted: p.armiesInflicted,
     }));
 
-    await fetch(`${supabaseUrl}/rest/v1/match_participants`, {
+    const participantsRes = await fetch(`${supabaseUrl}/rest/v1/match_participants`, {
       method: 'POST',
       headers: { ...restHeaders, Prefer: 'return=minimal' },
       body: JSON.stringify(participantsBody),
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
+    if (!participantsRes.ok) {
+      return jsonResponse({ ok: false, error: 'Falha ao salvar estatísticas dos jogadores.' }, 502);
+    }
 
     if (payload.unlockedAchievements.length > 0) {
       const achBody = payload.unlockedAchievements.map((achievementId) => ({
@@ -197,12 +200,18 @@ export async function POST(request: Request): Promise<Response> {
         achievement_id: achievementId,
         match_id: matchId,
       }));
-      await fetch(`${supabaseUrl}/rest/v1/player_achievements?on_conflict=profile_id,achievement_id`, {
-        method: 'POST',
-        headers: { ...restHeaders, Prefer: 'resolution=ignore-duplicates,return=minimal' },
-        body: JSON.stringify(achBody),
-        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-      });
+      const achRes = await fetch(
+        `${supabaseUrl}/rest/v1/player_achievements?on_conflict=profile_id,achievement_id`,
+        {
+          method: 'POST',
+          headers: { ...restHeaders, Prefer: 'resolution=ignore-duplicates,return=minimal' },
+          body: JSON.stringify(achBody),
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        }
+      );
+      if (!achRes.ok) {
+        console.warn('Falha ao registrar conquistas da partida:', achRes.status);
+      }
     }
 
     return jsonResponse({ ok: true, matchId }, 200);

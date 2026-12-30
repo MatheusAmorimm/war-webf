@@ -83,7 +83,29 @@ interface MatchRow {
     conquests: number;
     eliminations: number;
     cards_traded: number;
+    armies_lost_attacking?: number;
+    armies_inflicted?: number;
   }>;
+}
+
+interface MatchHistoryRpcRow {
+  id: string;
+  room_code: string | null;
+  mode: 'online' | 'local';
+  victory_mode: 'objective' | 'domination';
+  winner_name: string;
+  winner_color: ArmyColor;
+  self_won: boolean;
+  self_empire_color: ArmyColor;
+  rounds: number;
+  duration_sec: number;
+  battles: number;
+  conquests: number;
+  eliminations: number;
+  cards_traded: number;
+  armies_lost_attacking: number;
+  armies_inflicted: number;
+  ended_at: string;
 }
 
 interface AchievementRow {
@@ -315,50 +337,124 @@ export class SupabaseAccountAdapter implements AccountPort {
     client: SupabaseClient,
     userId: string
   ): Promise<void> {
-    const [matchesRes, achRes] = await Promise.all([
-      client
-        .from('matches')
-        .select(
-          'id, room_code, mode, victory_mode, winner_name, winner_color, winner_profile_id, rounds, duration_sec, ended_at, match_participants(profile_id, empire_color, is_winner, battles, conquests, eliminations, cards_traded)'
-        )
-        .order('ended_at', { ascending: false })
-        .limit(50),
-      client
-        .from('player_achievements')
-        .select('achievement_id, unlocked_at')
-        .eq('profile_id', userId)
-        .order('unlocked_at', { ascending: false }),
-    ]);
+    const fetchHistory = async (): Promise<MatchHistoryEntry[] | null> => {
+      // Prefer decrypted SECURITY DEFINER RPC from migration 003 (avoids recursive RLS).
+      try {
+        const rpcRes = await withTimeout(
+          client.rpc('get_my_match_history', { p_limit: 50 }),
+          DEFAULT_REQUEST_TIMEOUT_MS,
+          TIMEOUT_MSG
+        );
+        if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+          return (rpcRes.data as MatchHistoryRpcRow[]).map((m) => ({
+            id: m.id,
+            roomCode: m.room_code,
+            mode: m.mode,
+            victoryMode: m.victory_mode,
+            winnerName: m.winner_name,
+            winnerColor: m.winner_color,
+            selfWon: Boolean(m.self_won),
+            selfEmpireColor: m.self_empire_color ?? m.winner_color,
+            rounds: m.rounds,
+            durationSec: m.duration_sec,
+            battles: m.battles ?? 0,
+            conquests: m.conquests ?? 0,
+            eliminations: m.eliminations ?? 0,
+            cardsTraded: m.cards_traded ?? 0,
+            armiesLostAttacking: m.armies_lost_attacking ?? 0,
+            armiesInflicted: m.armies_inflicted ?? 0,
+            endedAt: m.ended_at,
+          }));
+        }
+        if (rpcRes.error) {
+          console.warn('RPC get_my_match_history indisponível, tentando fallback RLS:', rpcRes.error.message);
+        }
+      } catch (err) {
+        console.warn('Falha ao chamar get_my_match_history:', err);
+      }
 
-    const history: MatchHistoryEntry[] = ((matchesRes.data ?? []) as MatchRow[]).map((m) => {
-      const self = m.match_participants.find((p) => p.profile_id === userId);
-      return {
-        id: m.id,
-        roomCode: m.room_code,
-        mode: m.mode,
-        victoryMode: m.victory_mode,
-        winnerName: m.winner_name,
-        winnerColor: m.winner_color,
-        selfWon: Boolean(self?.is_winner || m.winner_profile_id === userId),
-        selfEmpireColor: self?.empire_color ?? m.winner_color,
-        rounds: m.rounds,
-        durationSec: m.duration_sec,
-        battles: self?.battles ?? 0,
-        conquests: self?.conquests ?? 0,
-        eliminations: self?.eliminations ?? 0,
-        cardsTraded: self?.cards_traded ?? 0,
-        endedAt: m.ended_at,
-      };
-    });
+      try {
+        const matchesRes = await withTimeout(
+          client
+            .from('matches')
+            .select(
+              'id, room_code, mode, victory_mode, winner_name, winner_color, winner_profile_id, rounds, duration_sec, ended_at, match_participants(profile_id, empire_color, is_winner, battles, conquests, eliminations, cards_traded, armies_lost_attacking, armies_inflicted)'
+            )
+            .order('ended_at', { ascending: false })
+            .limit(50),
+          DEFAULT_REQUEST_TIMEOUT_MS,
+          TIMEOUT_MSG
+        );
+        if (matchesRes.error) {
+          console.warn(
+            'Erro ao carregar histórico de partidas no Supabase (aplique a migration 003_fix_match_history_rls_and_stats.sql):',
+            matchesRes.error.message
+          );
+          return null;
+        }
+        return ((matchesRes.data ?? []) as MatchRow[]).map((m) => {
+          const participants = Array.isArray(m.match_participants) ? m.match_participants : [];
+          const self = participants.find((p) => p.profile_id === userId);
+          return {
+            id: m.id,
+            roomCode: m.room_code,
+            mode: m.mode,
+            victoryMode: m.victory_mode,
+            winnerName: m.winner_name,
+            winnerColor: m.winner_color,
+            selfWon: Boolean(self?.is_winner || m.winner_profile_id === userId),
+            selfEmpireColor: self?.empire_color ?? m.winner_color,
+            rounds: m.rounds,
+            durationSec: m.duration_sec,
+            battles: self?.battles ?? 0,
+            conquests: self?.conquests ?? 0,
+            eliminations: self?.eliminations ?? 0,
+            cardsTraded: self?.cards_traded ?? 0,
+            armiesLostAttacking: self?.armies_lost_attacking ?? 0,
+            armiesInflicted: self?.armies_inflicted ?? 0,
+            endedAt: m.ended_at,
+          };
+        });
+      } catch (err) {
+        console.warn('Falha ao buscar histórico de partidas:', err);
+        return null;
+      }
+    };
 
-    const achievements: UnlockedAchievement[] = ((achRes.data ?? []) as AchievementRow[]).map(
-      (a) => ({
-        id: a.achievement_id,
-        unlockedAt: a.unlocked_at,
-      })
-    );
+    const fetchAchievements = async (): Promise<UnlockedAchievement[] | null> => {
+      try {
+        const achRes = await withTimeout(
+          client
+            .from('player_achievements')
+            .select('achievement_id, unlocked_at')
+            .eq('profile_id', userId)
+            .order('unlocked_at', { ascending: false }),
+          DEFAULT_REQUEST_TIMEOUT_MS,
+          TIMEOUT_MSG
+        );
+        if (achRes.error) {
+          console.warn('Erro ao carregar conquistas no Supabase:', achRes.error.message);
+          return null;
+        }
+        return ((achRes.data ?? []) as AchievementRow[]).map((a) => ({
+          id: a.achievement_id,
+          unlockedAt: a.unlocked_at,
+        }));
+      } catch (err) {
+        console.warn('Falha ao buscar conquistas:', err);
+        return null;
+      }
+    };
 
-    this.emit({ history, achievements });
+    const [history, achievements] = await Promise.all([fetchHistory(), fetchAchievements()]);
+
+    // Preserve existing state when a query errors instead of silently wiping history to [].
+    if (history !== null || achievements !== null) {
+      this.emit({
+        ...(history !== null ? { history } : {}),
+        ...(achievements !== null ? { achievements } : {}),
+      });
+    }
   }
 
   private async fetchSocialData(client: SupabaseClient, userId: string): Promise<void> {
@@ -698,12 +794,34 @@ export class SupabaseAccountAdapter implements AccountPort {
   }
 
   async recordMatch(input: MatchRecordInput): Promise<ActionResult<AchievementId[]>> {
+    const safeRoomCode = input.roomCode
+      ? input.roomCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) || null
+      : null;
+    const safeWinnerName = sanitizeDisplayName(input.winnerName) || 'Comandante';
+    const safeInput: MatchRecordInput = {
+      ...input,
+      roomCode: safeRoomCode && safeRoomCode.length >= 4 ? safeRoomCode : null,
+      winnerName: safeWinnerName,
+      rounds: Math.max(1, Math.min(5000, Math.round(input.rounds))),
+      durationSec: Math.max(0, Math.min(86400, Math.round(input.durationSec))),
+      participants: input.participants.map((p) => ({
+        ...p,
+        seatName: sanitizeDisplayName(p.seatName) || 'Jogador',
+        battles: Math.max(0, Math.round(p.battles)),
+        conquests: Math.max(0, Math.round(p.conquests)),
+        eliminations: Math.max(0, Math.round(p.eliminations)),
+        cardsTraded: Math.max(0, Math.round(p.cardsTraded)),
+        armiesLostAttacking: Math.max(0, Math.round(p.armiesLostAttacking)),
+        armiesInflicted: Math.max(0, Math.round(p.armiesInflicted)),
+      })),
+    };
+
     const client = await this.ensureClient();
     const user = this.authUser;
 
     // Guest or unconfigured mode: persist locally so players always see history & achievements.
     if (!client || !user) {
-      const saved = this.localStore.recordMatch(input);
+      const saved = this.localStore.recordMatch(safeInput);
       this.emit({
         history: this.localStore.getHistory(),
         achievements: this.localStore.getAchievements(),
@@ -712,16 +830,16 @@ export class SupabaseAccountAdapter implements AccountPort {
     }
 
     const selfPart =
-      input.participants.find((p) => p.isSelf) ??
-      input.participants.find((p) => !p.isBot) ??
-      input.participants[0];
+      safeInput.participants.find((p) => p.isSelf) ??
+      safeInput.participants.find((p) => !p.isBot) ??
+      safeInput.participants[0];
 
     const alreadyUnlocked = new Set<AchievementId>(this.state.achievements.map((a) => a.id));
     const newlyUnlocked = evaluateUnlockedAchievements(
       {
-        mode: input.mode,
-        victoryMode: input.victoryMode,
-        rounds: input.rounds,
+        mode: safeInput.mode,
+        victoryMode: safeInput.victoryMode,
+        rounds: safeInput.rounds,
         won: Boolean(selfPart?.isWinner),
         empireColor: selfPart?.empireColor ?? 'blue',
         battles: selfPart?.battles ?? 0,
@@ -732,6 +850,38 @@ export class SupabaseAccountAdapter implements AccountPort {
       this.state.history.map((h) => ({ won: h.selfWon, empireColor: h.selfEmpireColor })),
       alreadyUnlocked
     );
+
+    const applyOptimisticMatch = (matchId: string): void => {
+      const nowIso = new Date().toISOString();
+      const entry: MatchHistoryEntry = {
+        id: matchId,
+        roomCode: safeInput.roomCode,
+        mode: safeInput.mode,
+        victoryMode: safeInput.victoryMode,
+        winnerName: safeInput.winnerName,
+        winnerColor: safeInput.winnerColor,
+        selfWon: Boolean(selfPart?.isWinner),
+        selfEmpireColor: selfPart?.empireColor ?? safeInput.winnerColor,
+        rounds: safeInput.rounds,
+        durationSec: safeInput.durationSec,
+        battles: selfPart?.battles ?? 0,
+        conquests: selfPart?.conquests ?? 0,
+        eliminations: selfPart?.eliminations ?? 0,
+        cardsTraded: selfPart?.cardsTraded ?? 0,
+        armiesLostAttacking: selfPart?.armiesLostAttacking ?? 0,
+        armiesInflicted: selfPart?.armiesInflicted ?? 0,
+        endedAt: nowIso,
+      };
+      const existingAchIds = new Set(this.state.achievements.map((a) => a.id));
+      const mergedAch: UnlockedAchievement[] = [
+        ...this.state.achievements,
+        ...newlyUnlocked
+          .filter((id) => !existingAchIds.has(id))
+          .map((id) => ({ id, unlockedAt: nowIso })),
+      ];
+      const nextHistory = [entry, ...this.state.history.filter((h) => h.id !== matchId)].slice(0, 50);
+      this.emit({ history: nextHistory, achievements: mergedAch });
+    };
 
     // 1. Try Vercel Serverless Function /api/matches first for authoritative server persistence.
     try {
@@ -747,19 +897,24 @@ export class SupabaseAccountAdapter implements AccountPort {
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({
-              ...input,
+              ...safeInput,
               unlockedAchievements: newlyUnlocked,
             }),
           },
           8_000
         );
         if (res.ok) {
+          const payload = (await res.json().catch(() => null)) as { matchId?: string } | null;
+          if (payload?.matchId) {
+            applyOptimisticMatch(payload.matchId);
+          }
           await this.fetchHistoryAndAchievements(client, user.id);
           return { ok: true, data: newlyUnlocked };
         }
+        console.warn('POST /api/matches retornou erro:', res.status);
       }
-    } catch {
-      // Fallback to direct RLS insert below (e.g. local Vite dev without serverless runtime).
+    } catch (err) {
+      console.warn('POST /api/matches indisponível, tentando fallback Supabase RLS:', err);
     }
 
     // 2. Direct Supabase RLS fallback.
@@ -767,26 +922,31 @@ export class SupabaseAccountAdapter implements AccountPort {
     const { data: insertedMatch, error: matchErr } = await client
       .from('matches')
       .insert({
-        room_code: input.roomCode,
-        mode: input.mode,
-        victory_mode: input.victoryMode,
-        winner_name: input.winnerName,
-        winner_color: input.winnerColor,
+        room_code: safeInput.roomCode,
+        mode: safeInput.mode,
+        victory_mode: safeInput.victoryMode,
+        winner_name: safeInput.winnerName,
+        winner_color: safeInput.winnerColor,
         winner_profile_id: selfWon ? user.id : null,
-        rounds: input.rounds,
-        duration_sec: input.durationSec,
+        rounds: safeInput.rounds,
+        duration_sec: safeInput.durationSec,
         created_by: user.id,
       })
       .select('id')
       .single();
 
     if (matchErr || !insertedMatch) {
-      return { ok: false, error: matchErr?.message ?? 'Falha ao salvar partida.' };
+      return {
+        ok: false,
+        error:
+          matchErr?.message ??
+          'Falha ao salvar partida no Supabase. Aplique a migration 003_fix_match_history_rls_and_stats.sql.',
+      };
     }
 
     const matchId = (insertedMatch as { id: string }).id;
-    await client.from('match_participants').insert(
-      input.participants.map((p) => ({
+    const { error: partErr } = await client.from('match_participants').insert(
+      safeInput.participants.map((p) => ({
         match_id: matchId,
         profile_id: p.isSelf ? user.id : null,
         seat_name: p.seatName,
@@ -802,8 +962,16 @@ export class SupabaseAccountAdapter implements AccountPort {
       }))
     );
 
+    if (partErr) {
+      console.warn('Falha ao inserir estatísticas dos participantes:', partErr.message);
+      return {
+        ok: false,
+        error: `Partida criada, mas falha ao salvar estatísticas (${partErr.message}).`,
+      };
+    }
+
     if (newlyUnlocked.length > 0) {
-      await client.from('player_achievements').upsert(
+      const { error: achErr } = await client.from('player_achievements').upsert(
         newlyUnlocked.map((achievementId) => ({
           profile_id: user.id,
           achievement_id: achievementId,
@@ -811,10 +979,25 @@ export class SupabaseAccountAdapter implements AccountPort {
         })),
         { onConflict: 'profile_id,achievement_id', ignoreDuplicates: true }
       );
+      if (achErr) {
+        console.warn('Falha ao salvar conquistas:', achErr.message);
+      }
     }
 
+    applyOptimisticMatch(matchId);
     await this.fetchHistoryAndAchievements(client, user.id);
     return { ok: true, data: newlyUnlocked };
+  }
+
+  async refreshHistory(): Promise<void> {
+    if (!this.client || !this.authUser) {
+      this.emit({
+        history: this.localStore.getHistory(),
+        achievements: this.localStore.getAchievements(),
+      });
+      return;
+    }
+    await this.fetchHistoryAndAchievements(this.client, this.authUser.id);
   }
 
   async refreshSocial(): Promise<void> {

@@ -53,6 +53,8 @@ export interface MatchHistoryEntry {
   readonly conquests: number;
   readonly eliminations: number;
   readonly cardsTraded: number;
+  readonly armiesLostAttacking?: number;
+  readonly armiesInflicted?: number;
   readonly endedAt: string;
 }
 
@@ -125,6 +127,7 @@ export interface AccountPort {
   exportMyData(): Promise<ActionResult<string>>;
   deleteAccount(): Promise<ActionResult>;
   recordMatch(input: MatchRecordInput): Promise<ActionResult<AchievementId[]>>;
+  refreshHistory(): Promise<void>;
   refreshSocial(): Promise<void>;
   sendFriendRequest(usernameOrCode: string): Promise<ActionResult>;
   respondFriendRequest(friendshipId: string, accept: boolean): Promise<ActionResult>;

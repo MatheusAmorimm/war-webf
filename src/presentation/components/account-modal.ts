@@ -2,6 +2,7 @@ import {
   ACHIEVEMENT_CATALOG,
   type AchievementRarity,
 } from '@/application/account/achievements';
+import { computePlayerCareerStats } from '@/application/account/player-stats';
 import type { AccountPort, AccountState } from '@/application/ports/account-port';
 import { MAX_PLAYER_NAME_LENGTH } from '@/application/protocol/messages';
 import { isBlockedName } from '@/application/security/content-moderation';
@@ -291,6 +292,8 @@ export class AccountModal {
     this.backdrop.classList.remove('hidden');
     if (this.state.profile && tab === 'friends') {
       void this.account.refreshSocial();
+    } else if (this.state.profile && (tab === 'history' || tab === 'achievements')) {
+      void this.account.refreshHistory();
     }
     this.render();
   }
@@ -379,6 +382,11 @@ export class AccountModal {
               this.confirmDelete = false;
               if (tab.id === 'friends' && this.state.profile) {
                 void this.account.refreshSocial();
+              } else if (
+                (tab.id === 'history' || tab.id === 'achievements') &&
+                this.state.profile
+              ) {
+                void this.account.refreshHistory();
               }
               this.render();
             },
@@ -975,27 +983,107 @@ export class AccountModal {
 
   private renderHistoryTab(): void {
     const history = this.state.history;
-    const total = history.length;
-    const wins = history.filter((h) => h.selfWon).length;
-    const winRate = total > 0 ? Math.round((wins / total) * 100) : 0;
-    const totalConquests = history.reduce((sum, h) => sum + h.conquests, 0);
+    const stats = computePlayerCareerStats(history);
+    const favPal = stats.favoriteEmpireColor ? ARMY_PALETTE[stats.favoriteEmpireColor] : null;
+    const favEmp =
+      stats.favoriteEmpireColor && favPal
+        ? getLocalizedEmpire(stats.favoriteEmpireColor, favPal)
+        : null;
 
-    const statCard = (label: string, value: string, cardStyle: string, valueStyle: string) =>
+    const statCard = (
+      label: string,
+      value: string,
+      cardStyle: string,
+      valueStyle: string,
+      sublabel?: string
+    ) =>
       el(
         'div',
         { className: `rounded-xl border p-3.5 text-center shadow-lg ${cardStyle}` },
         el('div', { className: `text-2xl font-black font-mono ${valueStyle}`, text: value }),
-        el('div', { className: 'text-[10px] uppercase tracking-wider text-slate-300 font-bold mt-0.5', text: label })
+        el('div', {
+          className: 'text-[10px] uppercase tracking-wider text-slate-300 font-bold mt-0.5',
+          text: label,
+        }),
+        sublabel
+          ? el('div', { className: 'text-[10px] text-slate-400 mt-0.5', text: sublabel })
+          : null
+      );
+
+    const miniStat = (icon: string, label: string, value: string, valueStyle = 'text-white') =>
+      el(
+        'div',
+        { className: 'rounded-lg bg-[#06101a]/90 border border-slate-700/75 px-3 py-2 text-center' },
+        el('div', { className: `text-sm font-black font-mono ${valueStyle}`, text: `${icon} ${value}` }),
+        el('div', {
+          className: 'text-[9px] uppercase tracking-wider text-slate-400 font-bold truncate',
+          text: label,
+        })
       );
 
     this.bodyEl.append(
       el(
         'div',
         { className: 'grid grid-cols-2 sm:grid-cols-4 gap-3' },
-        statCard(tr('Partidas', 'Matches'), String(total), 'bg-sky-950/45 border-sky-400/45', 'text-sky-300'),
-        statCard(tr('Vitórias', 'Wins'), String(wins), 'bg-emerald-950/45 border-emerald-400/45', 'text-emerald-300'),
-        statCard(tr('Taxa Vitória', 'Win Rate'), `${winRate}%`, 'bg-[#211a08]/70 border-[#edd26f]/50', 'text-[#edd26f]'),
-        statCard(tr('Conquistas', 'Conquests'), String(totalConquests), 'bg-amber-950/45 border-amber-400/45', 'text-amber-300')
+        statCard(
+          tr('Partidas', 'Matches'),
+          String(stats.totalMatches),
+          'bg-sky-950/45 border-sky-400/45',
+          'text-sky-300'
+        ),
+        statCard(
+          tr('Vitórias', 'Wins'),
+          String(stats.wins),
+          'bg-emerald-950/45 border-emerald-400/45',
+          'text-emerald-300',
+          `${stats.losses} ${tr('derrota(s)', 'loss(es)')}`
+        ),
+        statCard(
+          tr('Taxa Vitória', 'Win Rate'),
+          `${stats.winRate}%`,
+          'bg-[#211a08]/70 border-[#edd26f]/50',
+          'text-[#edd26f]'
+        ),
+        statCard(
+          tr('Conquistas', 'Conquests'),
+          String(stats.totalConquests),
+          'bg-amber-950/45 border-amber-400/45',
+          'text-amber-300'
+        )
+      ),
+      el(
+        'div',
+        { className: 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2' },
+        miniStat('⚔', tr('Batalhas', 'Battles'), String(stats.totalBattles), 'text-rose-200'),
+        miniStat('💀', tr('Eliminações', 'Eliminations'), String(stats.totalEliminations), 'text-amber-200'),
+        miniStat('🎯', tr('Tropas Elim.', 'Armies Def.'), String(stats.totalArmiesInflicted), 'text-emerald-200'),
+        miniStat('🃏', tr('Cartas Troc.', 'Cards Traded'), String(stats.totalCardsTraded), 'text-sky-200'),
+        miniStat('🕒', tr('Média Rod.', 'Avg Rounds'), String(stats.avgRounds), 'text-slate-100'),
+        miniStat(
+          '👑',
+          tr('Império Fav.', 'Top Empire'),
+          favEmp ? favEmp.empire : '—',
+          'text-[#edd26f]'
+        )
+      ),
+      el(
+        'div',
+        { className: 'flex items-center justify-between gap-2 pt-1' },
+        el('h3', {
+          className: 'text-[11px] font-black uppercase tracking-wider text-slate-300',
+          text: tr('Histórico Recente', 'Recent Matches'),
+        }),
+        el('button', {
+          type: 'button',
+          className:
+            'px-3 py-1 rounded-lg bg-[#091522]/90 hover:bg-[#12263b] border border-slate-600/70 hover:border-sky-400/70 text-[11px] font-bold text-slate-200 cursor-pointer transition',
+          text: tr('↻ Atualizar', '↻ Refresh'),
+          on: {
+            click: () => {
+              void this.account.refreshHistory();
+            },
+          },
+        })
       )
     );
 

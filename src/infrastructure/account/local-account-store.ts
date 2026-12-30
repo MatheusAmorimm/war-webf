@@ -124,6 +124,8 @@ export class LocalAccountStore {
       conquests: selfPart?.conquests ?? 0,
       eliminations: selfPart?.eliminations ?? 0,
       cardsTraded: selfPart?.cardsTraded ?? 0,
+      armiesLostAttacking: selfPart?.armiesLostAttacking ?? 0,
+      armiesInflicted: selfPart?.armiesInflicted ?? 0,
       endedAt: new Date().toISOString(),
     };
 
