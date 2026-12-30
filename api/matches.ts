@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+  assertSafeOrigin,
+  checkRateLimit,
+  isCleanServerName,
+  secureJsonResponse,
+} from './_lib/security';
 
 const MAX_BODY_BYTES = 32_768;
 const UPSTREAM_TIMEOUT_MS = 8_000;
@@ -45,18 +51,18 @@ const matchPayloadSchema = z
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function jsonResponse(body: unknown, status: number): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-    },
-  });
+  return secureJsonResponse(body, status);
 }
 
 // Vercel Serverless Function (Web Fetch API) for authoritative match & achievement recording.
 export async function POST(request: Request): Promise<Response> {
+  if (!assertSafeOrigin(request)) {
+    return jsonResponse({ ok: false, error: 'Origem não permitida.' }, 403);
+  }
+  if (!checkRateLimit(request, 'matches', 20, 60_000)) {
+    return jsonResponse({ ok: false, error: 'Muitas requisições. Aguarde.' }, 429);
+  }
+
   const supabaseUrl = process.env['SUPABASE_URL']?.replace(/\/+$/, '');
   const serviceRoleKey = process.env['SUPABASE_SERVICE_ROLE_KEY'];
   if (!supabaseUrl || !serviceRoleKey) {
@@ -126,6 +132,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const payload = parsed.data;
+  const safeWinnerName = isCleanServerName(payload.winnerName) ? payload.winnerName : 'Comandante';
   const selfWon = payload.participants.some((p) => p.isSelf && p.isWinner);
   const restHeaders = {
     Authorization: `Bearer ${serviceRoleKey}`,
@@ -142,7 +149,7 @@ export async function POST(request: Request): Promise<Response> {
         room_code: payload.roomCode,
         mode: payload.mode,
         victory_mode: payload.victoryMode,
-        winner_name: payload.winnerName,
+        winner_name: safeWinnerName,
         winner_color: payload.winnerColor,
         winner_profile_id: selfWon ? userId : null,
         rounds: payload.rounds,
@@ -165,7 +172,7 @@ export async function POST(request: Request): Promise<Response> {
     const participantsBody = payload.participants.map((p) => ({
       match_id: matchId,
       profile_id: p.isSelf ? userId : null,
-      seat_name: p.seatName,
+      seat_name: isCleanServerName(p.seatName) ? p.seatName : 'Jogador',
       empire_color: p.empireColor,
       is_bot: p.isBot,
       is_winner: p.isWinner,

@@ -1,6 +1,6 @@
 // Minimal, update-safe Service Worker for PWA installability and fast static asset reloads.
 // Never caches /version.json, /api/, or /sw.js so UpdateGuard and deploys always stay fresh.
-const CACHE_NAME = 'war-tatico-static-v1';
+const CACHE_NAME = 'fronteira-global-static-v1';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -13,7 +13,11 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith('war-tatico-') && key !== CACHE_NAME)
+            .filter(
+              (key) =>
+                (key.startsWith('fronteira-global-') || key.startsWith('war-tatico-')) &&
+                key !== CACHE_NAME
+            )
             .map((key) => caches.delete(key))
         )
       )

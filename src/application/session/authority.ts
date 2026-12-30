@@ -14,6 +14,7 @@ import { BOT_STRATEGIES } from '@/application/bots/strategies';
 import type { ClockPort, TimerHandle } from '@/application/ports/clock-port';
 import type { Unsubscribe } from '@/application/ports/map-renderer-port';
 import type { StoragePort } from '@/application/ports/storage-port';
+import { isBlockedName, moderateChatMessage } from '@/application/security/content-moderation';
 import type { AuthorityTransportPort, ConnectionId } from '@/application/ports/transport-port';
 import type {
   ChatMessage,
@@ -309,6 +310,14 @@ export class GameAuthority {
 
       case 'lobby.updateName':
         if (this.lobby.started) return;
+        if (isBlockedName(msg.name)) {
+          this.sendToConn(connId, {
+            type: 'error',
+            code: 'NAME_BLOCKED',
+            message: 'Este nome não é permitido pelas regras de comunidade.',
+          });
+          return;
+        }
         this.lobby = updateSeatName(this.lobby, seatId, msg.name);
         this.broadcastLobbyState();
         this.persistAutosave();
@@ -490,9 +499,10 @@ export class GameAuthority {
       return;
     }
 
+    const safeName = isBlockedName(msg.name) ? 'Comandante' : msg.name;
     const added = addHumanSeat(this.lobby, {
       sessionToken: msg.sessionToken,
-      name: msg.name,
+      name: safeName,
       preferredColor: msg.preferredColor,
       now: this.clock.now(),
       makeId: () => this.nextId('p'),
@@ -530,7 +540,7 @@ export class GameAuthority {
     this.connToSeat.set(connId, seatId);
     this.seatToConn.set(seatId, connId);
     this.lobby = updateSeatConnection(this.lobby, seatId, true, this.clock.now());
-    if (!this.lobby.started && existing.name !== incomingName) {
+    if (!this.lobby.started && existing.name !== incomingName && !isBlockedName(incomingName)) {
       this.lobby = updateSeatName(this.lobby, seatId, incomingName);
     }
 
@@ -689,12 +699,24 @@ export class GameAuthority {
     text: string
   ): void {
     if (!this.checkChatRateLimit(seatId)) return;
+    const moderated = moderateChatMessage(text);
+    if (!moderated.allowed) {
+      const connId = this.seatToConn.get(seatId);
+      if (connId) {
+        this.sendToConn(connId, {
+          type: 'error',
+          code: 'CHAT_BLOCKED',
+          message: 'Mensagem bloqueada por conter linguagem imprópria.',
+        });
+      }
+      return;
+    }
     const message: ChatMessage = {
       id: this.nextId('chat'),
       fromId: seatId,
       fromName,
       color,
-      text,
+      text: moderated.text,
       at: this.clock.now(),
     };
     this.chatHistory.push(message);

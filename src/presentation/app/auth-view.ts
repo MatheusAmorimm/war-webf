@@ -1,5 +1,16 @@
 import type { AccountPort } from '@/application/ports/account-port';
 import { MAX_PLAYER_NAME_LENGTH } from '@/application/protocol/messages';
+import { isBlockedName } from '@/application/security/content-moderation';
+import { validatePassword } from '@/application/security/password-policy';
+import { toggleLocale } from '@/presentation/i18n/locale';
+import {
+  getBrandMonogram,
+  getBrandName,
+  getBrandUpper,
+  getLanguageButtonLabel,
+  tr,
+} from '@/presentation/i18n/translations';
+import { createHoneypotField, createSubmitGuard } from '@/presentation/ui/anti-bot';
 import { clearChildren, el } from '@/presentation/ui/dom';
 
 export interface AuthViewActions {
@@ -14,6 +25,17 @@ export class AuthView {
   private readonly formContainer: HTMLElement;
   private readonly cardHeaderKicker: HTMLElement;
   private readonly cardHeaderTitle: HTMLElement;
+  private readonly monogramEl: HTMLElement;
+  private readonly headerKickerEl: HTMLElement;
+  private readonly headerSubEl: HTMLElement;
+  private readonly heroBadgeEl: HTMLElement;
+  private readonly heroTitleEl: HTMLElement;
+  private readonly heroDescEl: HTMLElement;
+  private readonly heroPillsEl: HTMLElement;
+  private readonly footerLeftEl: HTMLElement;
+  private readonly footerRightEl: HTMLElement;
+  private readonly mapPillEl: HTMLElement;
+  private readonly langBtn: HTMLButtonElement;
   private readonly installBtn: HTMLButtonElement;
   private readonly account: AccountPort;
   private readonly actions: AuthViewActions;
@@ -26,21 +48,43 @@ export class AuthView {
     this.account = account;
     this.actions = actions;
 
+    this.langBtn = el('button', {
+      type: 'button',
+      className:
+        'px-2.5 py-1.5 rounded-lg bg-[#091522]/85 hover:bg-[#12263b] border border-[#c4a259]/45 text-xs font-bold text-slate-100 cursor-pointer transition backdrop-blur-md whitespace-nowrap',
+      text: getLanguageButtonLabel(),
+      on: { click: () => toggleLocale() },
+    });
+
     this.installBtn = el('button', {
       type: 'button',
       className:
         'px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#edd26f] to-emerald-400 hover:brightness-110 text-slate-950 text-xs font-black cursor-pointer transition shadow-lg whitespace-nowrap',
-      text: '📲 Baixar App',
+      text: tr('📲 Baixar App', '📲 Get App'),
       on: { click: () => actions.onInstallPwa?.() },
+    });
+
+    this.monogramEl = el('div', {
+      className:
+        'w-11 h-11 rounded-xl bg-gradient-to-br from-[#edd26f] via-[#c4a259] to-[#6f501c] flex items-center justify-center text-[#140e07] font-black text-xl shadow-[0_0_24px_rgba(196,162,89,0.5)] border border-[#f8e7a0]/70',
+      text: getBrandMonogram(),
+    });
+    this.headerKickerEl = el('div', {
+      className: 'text-[10px] font-black uppercase tracking-[0.26em] text-[#edd26f]',
+    });
+    this.headerSubEl = el('div', {
+      className: 'text-xs sm:text-sm font-black tracking-[0.14em] text-white/95 drop-shadow',
+    });
+    this.mapPillEl = el('div', {
+      className:
+        'hidden sm:block px-3.5 py-1.5 rounded-full bg-[#091522]/85 border border-[#c4a259]/45 text-[11px] font-bold text-[#edd26f] backdrop-blur-md shadow',
     });
 
     this.cardHeaderKicker = el('div', {
       className: 'text-[10px] font-black uppercase tracking-[0.22em] text-[#edd26f]',
-      text: 'Acesso Restrito',
     });
     this.cardHeaderTitle = el('h2', {
       className: 'text-lg sm:text-xl font-black tracking-wide text-white',
-      text: 'Entrar no Comando',
     });
     this.formContainer = el('div', { className: 'p-6 space-y-4' });
 
@@ -62,67 +106,41 @@ export class AuthView {
       el(
         'div',
         { className: 'flex items-center gap-3.5' },
-        el('div', {
-          className:
-            'w-11 h-11 rounded-xl bg-gradient-to-br from-[#edd26f] via-[#c4a259] to-[#6f501c] flex items-center justify-center text-[#140e07] font-black text-2xl shadow-[0_0_24px_rgba(196,162,89,0.5)] border border-[#f8e7a0]/70',
-          text: 'W',
-        }),
-        el(
-          'div',
-          undefined,
-          el('div', {
-            className: 'text-[10px] font-black uppercase tracking-[0.26em] text-[#edd26f]',
-            text: 'Acesso ao Quartel-General',
-          }),
-          el('div', {
-            className: 'text-xs sm:text-sm font-black tracking-[0.14em] text-white/95 drop-shadow',
-            text: 'WAR TÁTICO • EDIÇÃO ONLINE',
-          })
-        )
+        this.monogramEl,
+        el('div', undefined, this.headerKickerEl, this.headerSubEl)
       ),
       el(
         'div',
         { className: 'flex flex-wrap items-center gap-2' },
+        this.langBtn,
         this.installBtn,
-        el('div', {
-          className:
-            'hidden sm:block px-3.5 py-1.5 rounded-full bg-[#091522]/85 border border-[#c4a259]/45 text-[11px] font-bold text-[#edd26f] backdrop-blur-md shadow',
-          text: '🌍 Mapa 3D Natural Earth',
-        })
+        this.mapPillEl
       )
     );
 
-    const highlightPill = (text: string, borderClass: string) =>
-      el('span', {
-        className: `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#08131f]/82 border ${borderClass} text-xs font-bold text-slate-100 backdrop-blur-md shadow-lg`,
-        text,
-      });
+    this.heroBadgeEl = el('div', {
+      className:
+        'inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#091522]/85 border border-[#c4a259]/45 text-[10px] font-black uppercase tracking-[0.22em] text-[#edd26f]',
+    });
+    this.heroTitleEl = el('h1', {
+      className:
+        'war-hero-title text-4xl sm:text-6xl font-black tracking-wider text-white drop-shadow-[0_6px_28px_rgba(0,0,0,0.9)]',
+    });
+    this.heroDescEl = el('p', {
+      className:
+        'text-sm sm:text-base text-slate-200/90 max-w-lg mx-auto lg:mx-0 leading-relaxed drop-shadow',
+    });
+    this.heroPillsEl = el('div', {
+      className: 'flex flex-wrap items-center justify-center lg:justify-start gap-2.5 pt-1',
+    });
 
     const heroColumn = el(
       'div',
       { className: 'w-full lg:w-[50%] space-y-4 text-center lg:text-left' },
-      el('div', {
-        className:
-          'inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#091522]/85 border border-[#c4a259]/45 text-[10px] font-black uppercase tracking-[0.22em] text-[#edd26f]',
-        text: '● Estratégia Global 3D',
-      }),
-      el('h1', {
-        className:
-          'war-hero-title text-4xl sm:text-6xl font-black tracking-wider text-white drop-shadow-[0_6px_28px_rgba(0,0,0,0.9)]',
-        text: 'WAR TÁTICO',
-      }),
-      el('p', {
-        className:
-          'text-sm sm:text-base text-slate-200/90 max-w-lg mx-auto lg:mx-0 leading-relaxed drop-shadow',
-        text: 'Conquiste continentes, forme alianças e comande impérios históricos em partidas online ou contra bots inteligentes.',
-      }),
-      el(
-        'div',
-        { className: 'flex flex-wrap items-center justify-center lg:justify-start gap-2.5 pt-1' },
-        highlightPill('🌍 Tabuleiro 3D Real', 'border-sky-500/45'),
-        highlightPill('⚔️ 8 Impérios Históricos', 'border-[#c4a259]/50'),
-        highlightPill('🏆 Conquistas & Amigos', 'border-emerald-500/45')
-      )
+      this.heroBadgeEl,
+      this.heroTitleEl,
+      this.heroDescEl,
+      this.heroPillsEl
     );
 
     const card = el(
@@ -143,14 +161,16 @@ export class AuthView {
       this.formContainer
     );
 
+    this.footerLeftEl = el('span', undefined);
+    this.footerRightEl = el('span', { className: 'text-[#edd26f] font-bold' });
     const footerBar = el(
       'div',
       {
         className:
           'w-full flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300/80 border-t border-white/10 pt-3',
       },
-      el('span', { text: '8 Impérios históricos • Tabuleiro 3D Natural Earth 50m • Regras Grow' }),
-      el('span', { className: 'text-[#edd26f] font-bold', text: 'WAR Tático — Edição Online' })
+      this.footerLeftEl,
+      this.footerRightEl
     );
 
     const mainContent = el(
@@ -186,11 +206,48 @@ export class AuthView {
     account.subscribe(() => this.render());
   }
 
+  refreshLocale(): void {
+    this.render();
+  }
+
   setPwaInstalled(installed: boolean): void {
     this.installBtn.classList.toggle('hidden', installed);
   }
 
+  private renderStaticChrome(): void {
+    this.langBtn.textContent = getLanguageButtonLabel();
+    this.installBtn.textContent = tr('📲 Baixar App', '📲 Get App');
+    this.monogramEl.textContent = getBrandMonogram();
+    this.headerKickerEl.textContent = tr('Acesso ao Quartel-General', 'Headquarters Access');
+    this.headerSubEl.textContent = `${getBrandUpper()} • ${tr('EDIÇÃO ONLINE', 'ONLINE EDITION')}`;
+    this.mapPillEl.textContent = tr('🌍 Mapa 3D Natural Earth', '🌍 Natural Earth 3D Map');
+    this.heroBadgeEl.textContent = tr('● Estratégia Global 3D', '● Global 3D Strategy');
+    this.heroTitleEl.textContent = getBrandUpper();
+    this.heroDescEl.textContent = tr(
+      'Conquiste continentes, forme alianças e comande impérios históricos em partidas online ou contra bots inteligentes.',
+      'Conquer continents, rally allies, and command historic empires online or against smart AI opponents.'
+    );
+    this.footerLeftEl.textContent = tr(
+      '8 Impérios históricos • Tabuleiro 3D Natural Earth 50m • Regras Clássicas',
+      '8 Historic empires • Natural Earth 50m 3D Board • Classic Rules'
+    );
+    this.footerRightEl.textContent = `${getBrandName()} — ${tr('Edição Online', 'Online Edition')}`;
+
+    clearChildren(this.heroPillsEl);
+    const pill = (text: string, borderClass: string) =>
+      el('span', {
+        className: `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#08131f]/82 border ${borderClass} text-xs font-bold text-slate-100 backdrop-blur-md shadow-lg`,
+        text,
+      });
+    this.heroPillsEl.append(
+      pill(tr('🌍 Tabuleiro 3D Real', '🌍 Real 3D Board'), 'border-sky-500/45'),
+      pill(tr('⚔️ 8 Impérios Históricos', '⚔️ 8 Historic Empires'), 'border-[#c4a259]/50'),
+      pill(tr('🏆 Conquistas & Amigos', '🏆 Achievements & Friends'), 'border-emerald-500/45')
+    );
+  }
+
   private render(): void {
+    this.renderStaticChrome();
     clearChildren(this.formContainer);
     const state = this.account.getState();
 
@@ -210,8 +267,8 @@ export class AuthView {
     }
 
     if (!state.supabaseConfigured) {
-      this.cardHeaderKicker.textContent = 'Acesso Rápido';
-      this.cardHeaderTitle.textContent = 'Modo Convidado';
+      this.cardHeaderKicker.textContent = tr('Acesso Rápido', 'Quick Access');
+      this.cardHeaderTitle.textContent = tr('Modo Convidado', 'Guest Mode');
       this.formContainer.append(
         el(
           'div',
@@ -219,17 +276,23 @@ export class AuthView {
             className:
               'rounded-xl bg-amber-950/45 border border-amber-500/50 p-4 text-xs text-amber-100 space-y-1.5',
           },
-          el('div', { className: 'font-extrabold text-amber-200', text: 'Modo Convidado Ativo' }),
+          el('div', {
+            className: 'font-extrabold text-amber-200',
+            text: tr('Modo Convidado Ativo', 'Guest Mode Active'),
+          }),
           el('p', {
             className: 'leading-relaxed',
-            text: 'As credenciais de login em nuvem ainda não estão configuradas neste ambiente. Seu histórico e conquistas serão salvos localmente.',
+            text: tr(
+              'As credenciais de login em nuvem ainda não estão configuradas neste ambiente. Seu histórico e conquistas serão salvos localmente.',
+              'Cloud login credentials are not configured in this environment yet. Your history and achievements will be saved locally.'
+            ),
           })
         ),
         el('button', {
           type: 'button',
           className:
             'btn-tactical-sheen w-full py-3 rounded-xl bg-gradient-to-r from-[#edd26f] to-[#c4a259] hover:brightness-110 text-slate-950 font-black text-sm shadow-lg cursor-pointer transition',
-          text: 'Entrar no Hub como Convidado →',
+          text: tr('Entrar no Hub como Convidado →', 'Enter Hub as Guest →'),
           on: { click: () => this.actions.onContinueAsGuest() },
         })
       );
@@ -237,11 +300,14 @@ export class AuthView {
     }
 
     this.cardHeaderKicker.textContent =
-      this.mode === 'login' ? 'Acesso Restrito' : 'Novo Alistamento';
+      this.mode === 'login'
+        ? tr('Acesso Restrito', 'Restricted Access')
+        : tr('Novo Alistamento', 'New Enlistment');
     this.cardHeaderTitle.textContent =
-      this.mode === 'login' ? 'Entrar no Comando' : 'Criar Conta Grátis';
+      this.mode === 'login'
+        ? tr('Entrar no Comando', 'Command Sign In')
+        : tr('Criar Conta Grátis', 'Create Free Account');
 
-    // Login / Sign Up Mode Tabs
     const tabBar = el(
       'div',
       { className: 'grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#050d17]/90 border border-slate-700/70' },
@@ -251,7 +317,7 @@ export class AuthView {
           this.mode === 'login'
             ? 'py-2 rounded-lg bg-gradient-to-r from-sky-600 to-cyan-500 text-white text-xs font-extrabold cursor-pointer shadow transition'
             : 'py-2 rounded-lg text-slate-300 hover:text-white text-xs font-bold cursor-pointer transition',
-        text: 'Entrar na Conta',
+        text: tr('Entrar na Conta', 'Sign In'),
         on: {
           click: () => {
             this.mode = 'login';
@@ -266,7 +332,7 @@ export class AuthView {
           this.mode === 'signup'
             ? 'py-2 rounded-lg bg-gradient-to-r from-[#edd26f] to-[#c4a259] text-slate-950 text-xs font-extrabold cursor-pointer shadow transition'
             : 'py-2 rounded-lg text-slate-300 hover:text-white text-xs font-bold cursor-pointer transition',
-        text: 'Criar Conta Grátis',
+        text: tr('Criar Conta Grátis', 'Create Account'),
         on: {
           click: () => {
             this.mode = 'signup';
@@ -277,32 +343,79 @@ export class AuthView {
       })
     );
 
+    const honeypot = createHoneypotField();
+    const submitGuard = createSubmitGuard(500, 1200);
+
     const emailInput = el('input', {
       type: 'email',
       attrs: { required: '', autocomplete: 'email' },
-      placeholder: 'voce@exemplo.com',
+      placeholder: tr('voce@exemplo.com', 'you@example.com'),
       className: inputStyle,
     });
     const passInput = el('input', {
       type: 'password',
-      attrs: { required: '', autocomplete: this.mode === 'login' ? 'current-password' : 'new-password' },
-      placeholder: 'Mínimo 6 caracteres',
+      attrs: {
+        required: '',
+        autocomplete: this.mode === 'login' ? 'current-password' : 'new-password',
+      },
+      placeholder:
+        this.mode === 'login'
+          ? tr('Sua senha', 'Your password')
+          : tr('8+ chars, A-Z, a-z e # @ !', '8+ chars, A-Z, a-z & # @ !'),
       className: inputStyle,
     });
     const userInput = el('input', {
       type: 'text',
       maxLength: 16,
       attrs: { required: '' },
-      placeholder: 'ex: general_ana',
+      placeholder: tr('ex: general_ana', 'e.g. general_alex'),
       className: inputStyle,
     });
     const nameInput = el('input', {
       type: 'text',
       maxLength: MAX_PLAYER_NAME_LENGTH,
       attrs: { required: '' },
-      placeholder: 'Ex: General Ana',
+      placeholder: tr('Ex: General Ana', 'e.g. General Alex'),
       className: inputStyle,
     });
+
+    const checklistEl = el('div', {
+      className: 'grid grid-cols-2 gap-1.5 text-[10px] font-bold pt-0.5',
+    });
+    const ruleLen = el('span', { text: tr('○ 8+ caracteres', '○ 8+ chars') });
+    const ruleUpper = el('span', { text: tr('○ Letra maiúscula', '○ Uppercase (A-Z)') });
+    const ruleLower = el('span', { text: tr('○ Letra minúscula', '○ Lowercase (a-z)') });
+    const ruleSpec = el('span', { text: tr('○ Símbolo (#, @ ou !)', '○ Symbol (#, @ or !)') });
+    checklistEl.append(ruleLen, ruleUpper, ruleLower, ruleSpec);
+
+    const submitBtn = el('button', {
+      type: 'submit',
+      disabled: this.busy,
+      className:
+        this.mode === 'login'
+          ? 'btn-tactical-sheen w-full py-3 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-110 disabled:opacity-50 text-slate-950 font-black text-sm shadow-lg cursor-pointer transition'
+          : 'btn-tactical-sheen w-full py-3 rounded-xl bg-gradient-to-r from-[#edd26f] to-[#c4a259] hover:brightness-110 disabled:opacity-50 text-slate-950 font-black text-sm shadow-lg cursor-pointer transition',
+      text: this.busy
+        ? tr('Conectando...', 'Connecting...')
+        : this.mode === 'login'
+          ? tr('Entrar →', 'Sign In →')
+          : tr('Criar Conta →', 'Create Account →'),
+    });
+
+    const updateChecklist = () => {
+      if (this.mode !== 'signup') return;
+      const res = validatePassword(passInput.value);
+      const apply = (node: HTMLElement, ok: boolean, label: string) => {
+        node.textContent = `${ok ? '✓' : '○'} ${label}`;
+        node.className = ok ? 'text-emerald-300' : 'text-slate-400';
+      };
+      apply(ruleLen, res.minLength, tr('8+ caracteres', '8+ chars'));
+      apply(ruleUpper, res.hasUpper, tr('Letra maiúscula', 'Uppercase (A-Z)'));
+      apply(ruleLower, res.hasLower, tr('Letra minúscula', 'Lowercase (a-z)'));
+      apply(ruleSpec, res.hasSpecial, tr('Símbolo (#, @ ou !)', 'Symbol (#, @ or !)'));
+    };
+    passInput.addEventListener('input', updateChecklist);
+    updateChecklist();
 
     const form = el(
       'form',
@@ -312,6 +425,48 @@ export class AuthView {
           submit: (e) => {
             e.preventDefault();
             if (this.busy) return;
+            if (honeypot.isTripped()) {
+              this.feedback = {
+                text: tr('Submissão bloqueada por segurança.', 'Submission blocked for security.'),
+                kind: 'error',
+              };
+              this.render();
+              return;
+            }
+            if (!submitGuard.canSubmit()) {
+              this.feedback = {
+                text: tr('Aguarde um instante antes de tentar novamente.', 'Please wait a moment before trying again.'),
+                kind: 'error',
+              };
+              this.render();
+              return;
+            }
+            if (this.mode === 'signup') {
+              if (isBlockedName(userInput.value) || isBlockedName(nameInput.value)) {
+                this.feedback = {
+                  text: tr(
+                    'Este nome ou usuário não é permitido pelas regras de comunidade.',
+                    'This username or display name violates community guidelines.'
+                  ),
+                  kind: 'error',
+                };
+                this.render();
+                return;
+              }
+              if (!validatePassword(passInput.value).valid) {
+                this.feedback = {
+                  text: tr(
+                    'A senha precisa ter 8+ caracteres, maiúscula, minúscula e símbolo (#, @ ou !).',
+                    'Password requires 8+ chars, uppercase, lowercase, and a symbol (#, @, or !).'
+                  ),
+                  kind: 'error',
+                };
+                this.render();
+                return;
+              }
+            }
+
+            submitGuard.markSubmitted();
             this.busy = true;
             this.feedback = null;
             const promise =
@@ -331,12 +486,15 @@ export class AuthView {
                   return;
                 }
                 this.feedback = {
-                  text: 'Conta criada! Confira seu e-mail para confirmar ou faça login.',
+                  text: tr(
+                    'Conta criada! Confira seu e-mail para confirmar ou faça login.',
+                    'Account created! Check your email to confirm or sign in.'
+                  ),
                   kind: 'success',
                 };
               } else {
                 this.feedback = {
-                  text: res.error ?? 'Erro ao autenticar. Tente novamente.',
+                  text: res.error ?? tr('Erro ao autenticar. Tente novamente.', 'Authentication failed. Try again.'),
                   kind: 'error',
                 };
               }
@@ -346,6 +504,7 @@ export class AuthView {
           },
         },
       },
+      honeypot.element,
       this.mode === 'signup'
         ? el(
             'div',
@@ -353,13 +512,13 @@ export class AuthView {
             el(
               'label',
               { className: 'block space-y-1' },
-              el('span', { className: 'text-[11px] font-semibold text-slate-300', text: 'Usuário (@)' }),
+              el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('Usuário (@)', 'Username (@)') }),
               userInput
             ),
             el(
               'label',
               { className: 'block space-y-1' },
-              el('span', { className: 'text-[11px] font-semibold text-slate-300', text: 'Nome no Jogo' }),
+              el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('Nome no Jogo', 'Display Name') }),
               nameInput
             )
           )
@@ -367,35 +526,33 @@ export class AuthView {
       el(
         'label',
         { className: 'block space-y-1' },
-        el('span', { className: 'text-[11px] font-semibold text-slate-300', text: 'E-mail' }),
+        el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('E-mail', 'Email') }),
         emailInput
       ),
       el(
         'label',
         { className: 'block space-y-1' },
-        el('span', { className: 'text-[11px] font-semibold text-slate-300', text: 'Senha' }),
-        passInput
+        el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('Senha', 'Password') }),
+        passInput,
+        this.mode === 'signup' ? checklistEl : ''
       ),
-      el('button', {
-        type: 'submit',
-        disabled: this.busy,
-        className:
-          this.mode === 'login'
-            ? 'btn-tactical-sheen w-full py-3 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-110 disabled:opacity-50 text-slate-950 font-black text-sm shadow-lg cursor-pointer transition'
-            : 'btn-tactical-sheen w-full py-3 rounded-xl bg-gradient-to-r from-[#edd26f] to-[#c4a259] hover:brightness-110 disabled:opacity-50 text-slate-950 font-black text-sm shadow-lg cursor-pointer transition',
-        text: this.busy
-          ? 'Conectando...'
-          : this.mode === 'login'
-            ? 'Entrar →'
-            : 'Criar Conta →',
-      })
+      submitBtn,
+      this.mode === 'signup'
+        ? el('p', {
+            className: 'text-[10px] text-slate-400 text-center leading-relaxed',
+            text: tr(
+              '🔒 Seus dados são criptografados no banco em conformidade com a LGPD. Você pode exportar ou excluir sua conta a qualquer momento.',
+              '🔒 Your data is encrypted at rest under privacy standards. Export or delete your account anytime.'
+            ),
+          })
+        : ''
     );
 
     const divider = el(
       'div',
       { className: 'flex items-center gap-3 text-[11px] text-slate-400 uppercase tracking-widest' },
       el('div', { className: 'flex-1 h-px bg-slate-700/80' }),
-      el('span', { text: 'ou' }),
+      el('span', { text: tr('ou', 'or') }),
       el('div', { className: 'flex-1 h-px bg-slate-700/80' })
     );
 
@@ -403,11 +560,10 @@ export class AuthView {
       type: 'button',
       className:
         'w-full py-2.5 rounded-xl bg-[#091522]/90 hover:bg-[#12263b] border border-slate-600/80 hover:border-[#edd26f]/60 text-slate-100 font-bold text-xs cursor-pointer transition',
-      text: 'Jogar como Convidado (sem login)',
+      text: tr('Jogar como Convidado (sem login)', 'Play as Guest (no login)'),
       on: { click: () => this.actions.onContinueAsGuest() },
     });
 
     this.formContainer.append(tabBar, form, divider, guestBtn);
   }
 }
-

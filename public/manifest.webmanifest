@@ -1,7 +1,7 @@
 {
-  "name": "WAR Tático — Estratégia Global 3D",
-  "short_name": "WAR Tático",
-  "description": "Jogo de estratégia global 3D online com amigos e bots, regras Grow e conquistas.",
+  "name": "Fronteira Global — Estratégia Global 3D",
+  "short_name": "Fronteira Global",
+  "description": "Jogo de estratégia global 3D online com amigos e bots, regras clássicas e conquistas.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

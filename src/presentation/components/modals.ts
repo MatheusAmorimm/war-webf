@@ -11,6 +11,7 @@ import {
   VICTORY_MODE_LABELS,
   describeObjective,
 } from '@/presentation/i18n/pt-BR';
+import { getBrandMonogram, getBrandName, tr } from '@/presentation/i18n/translations';
 import { ARMY_PALETTE, CONTINENT_BORDER_COLORS } from '@/presentation/map/palette';
 import { getCachedBoardGeo } from '@/presentation/map/geo-loader';
 import type { MatchStatsMap } from '@/presentation/store/match-stats';
@@ -66,7 +67,8 @@ export class ModalManager {
       className: 'hidden pointer-events-auto fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4',
     });
     this.toastEl = el('div', {
-      className: 'hidden pointer-events-auto fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border px-4 py-3 text-xs sm:text-sm font-medium shadow-2xl',
+      className:
+        'war-toast hidden pointer-events-auto fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border px-4 py-3 text-xs sm:text-sm font-medium shadow-2xl',
     });
     this.root.append(this.modalOverlay, this.toastEl);
     host.appendChild(this.root);
@@ -79,7 +81,7 @@ export class ModalManager {
       warn: 'bg-amber-950/95 border-amber-500/60 text-amber-100',
       error: 'bg-red-950/95 border-red-500/60 text-red-100',
     };
-    this.toastEl.className = `pointer-events-auto fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border px-4 py-3 text-xs sm:text-sm font-medium shadow-2xl war-toast-motion-in ${styles[kind]}`;
+    this.toastEl.className = `war-toast pointer-events-auto fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border px-4 py-3 text-xs sm:text-sm font-medium shadow-2xl war-toast-motion-in ${styles[kind]}`;
     this.toastEl.textContent = message;
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => {
@@ -347,9 +349,18 @@ export class ModalManager {
           '3. Toque em "Adicionar" no canto superior direito para instalar.',
         ]
       : [
-          '1. Abra o menu do navegador (⋮) no canto superior direito.',
-          '2. Toque em "Instalar aplicativo" ou "Adicionar à tela inicial".',
-          '3. Confirme para abrir o WAR Tático em tela cheia como app.',
+          tr(
+            '1. Abra o menu do navegador (⋮) no canto superior direito.',
+            '1. Open your browser menu (⋮) in the top right corner.'
+          ),
+          tr(
+            '2. Toque em "Instalar aplicativo" ou "Adicionar à tela inicial".',
+            '2. Tap "Install app" or "Add to Home screen".'
+          ),
+          tr(
+            `3. Confirme para abrir o ${getBrandName()} em tela cheia como app.`,
+            `3. Confirm to launch ${getBrandName()} fullscreen as an app.`
+          ),
         ];
 
     const card = el(
@@ -358,15 +369,25 @@ export class ModalManager {
         className:
           'w-full max-w-md rounded-2xl border-2 border-[#edd26f]/65 bg-[#07131f]/95 overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.88)] backdrop-blur-md',
       },
-      this.buildHeader(isIos ? 'INSTALAR NO IPHONE / IPAD' : 'INSTALAR APLICATIVO (PWA)'),
+      this.buildHeader(
+        isIos
+          ? tr('INSTALAR NO IPHONE / IPAD', 'INSTALL ON IPHONE / IPAD')
+          : tr('INSTALAR APLICATIVO (PWA)', 'INSTALL APP (PWA)')
+      ),
       el(
         'div',
         { className: 'p-5 space-y-4 text-xs sm:text-sm text-slate-200' },
         el('p', {
           className: 'text-slate-300 leading-relaxed',
           text: isIos
-            ? 'No Safari, adicione o WAR Tático à tela inicial para jogar em tela cheia e na horizontal:'
-            : 'Instale o WAR Tático no seu celular para abrir direto em tela cheia, com carregamento mais rápido:',
+            ? tr(
+                `No Safari, adicione o ${getBrandName()} à tela inicial para jogar em tela cheia e na horizontal:`,
+                `In Safari, add ${getBrandName()} to your Home Screen to play fullscreen in landscape:`
+              )
+            : tr(
+                `Instale o ${getBrandName()} no seu celular para abrir direto em tela cheia, com carregamento mais rápido:`,
+                `Install ${getBrandName()} on your phone for fullscreen launch and faster loads:`
+              ),
         }),
         el(
           'div',
@@ -936,7 +957,7 @@ export class ModalManager {
                         })
                       : el('span', {
                           className: 'text-[10px] font-extrabold tracking-[0.18em] text-[#edd26f]',
-                          text: 'WAR',
+                          text: getBrandMonogram(),
                         }),
                     el('span', { className: 'text-2xl sm:text-3xl font-black rotate-180', text: '★' })
                   )
@@ -1174,7 +1195,7 @@ export class ModalManager {
                 },
                 el('span', {
                   className: 'text-2xl font-black tracking-widest text-[#edd26f]',
-                  text: 'WAR',
+                  text: getBrandMonogram(),
                 })
               ),
               el('p', {

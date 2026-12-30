@@ -4,8 +4,27 @@ import {
 } from '@/application/account/achievements';
 import type { AccountPort, AccountState } from '@/application/ports/account-port';
 import { MAX_PLAYER_NAME_LENGTH } from '@/application/protocol/messages';
+import { isBlockedName } from '@/application/security/content-moderation';
+import { validatePassword } from '@/application/security/password-policy';
 import { ARMY_COLORS, type ArmyColor } from '@/domain/model/rules';
+import { toggleLocale } from '@/presentation/i18n/locale';
+import {
+  getBrandMonogram,
+  getBrandName,
+  getLanguageButtonLabel,
+  getLocalizedAchievement,
+  getLocalizedEmpire,
+  tr,
+} from '@/presentation/i18n/translations';
 import { ARMY_PALETTE } from '@/presentation/map/palette';
+import { createHoneypotField, createSubmitGuard } from '@/presentation/ui/anti-bot';
+import {
+  AVATAR_PRESETS,
+  createAvatarElement,
+  getAvatarLabel,
+  processAvatarPhotoFile,
+  type AvatarPresetId,
+} from '@/presentation/ui/avatars';
 import { clearChildren, copyToClipboard, el } from '@/presentation/ui/dom';
 
 export type AccountModalTab = 'account' | 'history' | 'achievements' | 'friends';
@@ -13,72 +32,83 @@ export type AccountModalTab = 'account' | 'history' | 'achievements' | 'friends'
 export interface AccountModalCallbacks {
   onToast(message: string, kind: 'info' | 'success' | 'warn' | 'error'): void;
   onJoinInvite(roomCode: string, inviteId?: string): void;
+  onSignedOut(): void;
   getActiveRoomCode(): string | null;
 }
 
-const RARITY_STYLES: Readonly<Record<AchievementRarity, { label: string; className: string; cardClassName: string }>> = {
+const RARITY_STYLES: Readonly<
+  Record<AchievementRarity, { labelPt: string; labelEn: string; className: string; cardClassName: string }>
+> = {
   common: {
-    label: 'Comum',
+    labelPt: 'Comum',
+    labelEn: 'Common',
     className: 'border-slate-500/70 text-slate-200 bg-slate-800/85',
     cardClassName: 'bg-[#0b1928]/88 border-slate-600/60',
   },
   rare: {
-    label: 'Rara',
+    labelPt: 'Rara',
+    labelEn: 'Rare',
     className: 'border-sky-400/75 text-sky-200 bg-sky-950/80',
     cardClassName: 'bg-[#081b2e]/90 border-sky-400/60 shadow-[0_0_20px_rgba(56,189,248,0.18)]',
   },
   epic: {
-    label: 'Épica',
+    labelPt: 'Épica',
+    labelEn: 'Epic',
     className: 'border-purple-400/80 text-purple-200 bg-purple-950/80',
     cardClassName: 'bg-[#1a1030]/90 border-purple-400/65 shadow-[0_0_22px_rgba(192,132,252,0.22)]',
   },
   legendary: {
-    label: 'Lendária',
+    labelPt: 'Lendária',
+    labelEn: 'Legendary',
     className: 'border-amber-300/90 text-amber-100 bg-amber-900/75',
     cardClassName: 'bg-[#221707]/92 border-amber-400/80 shadow-[0_0_26px_rgba(251,191,36,0.28)]',
   },
 };
 
-const TAB_HEADERS: Readonly<
-  Record<AccountModalTab, { kicker: string; title: string; borderClass: string; activeClass: string; kickerClass: string }>
-> = {
-  account: {
-    kicker: 'Identidade Militar',
-    title: 'CONTA DO COMANDANTE',
-    borderClass: 'border-[#edd26f]/55',
-    kickerClass: 'text-[#edd26f]',
-    activeClass:
-      'border-[#edd26f] bg-gradient-to-r from-[#2c210e]/95 to-[#1a150b]/90 text-[#edd26f] shadow-[0_0_18px_rgba(237,210,111,0.28)]',
-  },
-  history: {
-    kicker: 'Arquivo de Campanhas',
-    title: 'PERFIL & HISTÓRICO',
-    borderClass: 'border-sky-400/55',
-    kickerClass: 'text-sky-300',
-    activeClass:
-      'border-sky-400 bg-gradient-to-r from-sky-950/95 to-[#0b1f33]/90 text-sky-200 shadow-[0_0_18px_rgba(56,189,248,0.28)]',
-  },
-  achievements: {
-    kicker: 'Salão de Honrarias',
-    title: 'CONQUISTAS & MEDALHAS',
-    borderClass: 'border-amber-400/55',
-    kickerClass: 'text-amber-300',
-    activeClass:
-      'border-amber-400 bg-gradient-to-r from-amber-950/95 to-[#231707]/90 text-amber-200 shadow-[0_0_18px_rgba(251,191,36,0.28)]',
-  },
-  friends: {
-    kicker: 'Rede de Coalizão',
-    title: 'AMIGOS & CONVITES',
-    borderClass: 'border-emerald-400/55',
-    kickerClass: 'text-emerald-300',
-    activeClass:
-      'border-emerald-400 bg-gradient-to-r from-emerald-950/95 to-[#072118]/90 text-emerald-200 shadow-[0_0_18px_rgba(52,211,153,0.28)]',
-  },
-};
+function getTabHeaderMeta(tab: AccountModalTab) {
+  const map: Record<
+    AccountModalTab,
+    { kicker: string; title: string; borderClass: string; activeClass: string; kickerClass: string }
+  > = {
+    account: {
+      kicker: tr('Identidade Militar', 'Military Identity'),
+      title: tr('CONTA & PERFIL', 'ACCOUNT & PROFILE'),
+      borderClass: 'border-[#edd26f]/55',
+      kickerClass: 'text-[#edd26f]',
+      activeClass:
+        'border-[#edd26f] bg-gradient-to-r from-[#2c210e]/95 to-[#1a150b]/90 text-[#edd26f] shadow-[0_0_18px_rgba(237,210,111,0.28)]',
+    },
+    history: {
+      kicker: tr('Arquivo de Campanhas', 'Campaign Archive'),
+      title: tr('PERFIL & HISTÓRICO', 'PROFILE & HISTORY'),
+      borderClass: 'border-sky-400/55',
+      kickerClass: 'text-sky-300',
+      activeClass:
+        'border-sky-400 bg-gradient-to-r from-sky-950/95 to-[#0b1f33]/90 text-sky-200 shadow-[0_0_18px_rgba(56,189,248,0.28)]',
+    },
+    achievements: {
+      kicker: tr('Salão de Honrarias', 'Hall of Honors'),
+      title: tr('CONQUISTAS & MEDALHAS', 'ACHIEVEMENTS & MEDALS'),
+      borderClass: 'border-amber-400/55',
+      kickerClass: 'text-amber-300',
+      activeClass:
+        'border-amber-400 bg-gradient-to-r from-amber-950/95 to-[#231707]/90 text-amber-200 shadow-[0_0_18px_rgba(251,191,36,0.28)]',
+    },
+    friends: {
+      kicker: tr('Rede de Coalizão', 'Coalition Network'),
+      title: tr('AMIGOS & CONVITES', 'FRIENDS & INVITES'),
+      borderClass: 'border-emerald-400/55',
+      kickerClass: 'text-emerald-300',
+      activeClass:
+        'border-emerald-400 bg-gradient-to-r from-emerald-950/95 to-[#072118]/90 text-emerald-200 shadow-[0_0_18px_rgba(52,211,153,0.28)]',
+    },
+  };
+  return map[tab];
+}
 
 function formatDate(iso: string): string {
   try {
-    return new Intl.DateTimeFormat('pt-BR', {
+    return new Intl.DateTimeFormat(tr('pt-BR', 'en-US'), {
       day: '2-digit',
       month: '2-digit',
       year: '2-digit',
@@ -96,10 +126,27 @@ function formatDuration(sec: number): string {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
+function triggerJsonDownload(filename: string, content: string): void {
+  const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export class AccountModal {
   private readonly backdrop: HTMLElement;
+  private readonly monogramEl: HTMLElement;
   private readonly headerKickerEl: HTMLElement;
   private readonly headerTitleEl: HTMLElement;
+  private readonly langBtn: HTMLButtonElement;
+  private readonly closeBtn: HTMLButtonElement;
+  private readonly footerLeftEl: HTMLElement;
+  private readonly footerRightEl: HTMLElement;
   private readonly bodyEl: HTMLElement;
   private readonly tabsBar: HTMLElement;
   private readonly account: AccountPort;
@@ -108,7 +155,11 @@ export class AccountModal {
   private activeTab: AccountModalTab = 'account';
   private authMode: 'login' | 'signup' = 'login';
   private busy = false;
+  private confirmDelete = false;
   private feedback: { text: string; kind: 'error' | 'success' } | null = null;
+  private draftAvatarPreset: AvatarPresetId = 'marshal';
+  private draftAvatarPhoto: string | null = null;
+  private draftAvatarInitialized = false;
   private state: AccountState;
 
   constructor(root: HTMLElement, account: AccountPort, callbacks: AccountModalCallbacks) {
@@ -116,27 +167,38 @@ export class AccountModal {
     this.callbacks = callbacks;
     this.state = account.getState();
 
+    this.monogramEl = el('div', {
+      className:
+        'w-11 h-11 rounded-xl bg-gradient-to-br from-[#edd26f] via-[#c4a259] to-[#6f501c] flex items-center justify-center text-[#140e07] font-black text-xl shadow-[0_0_24px_rgba(196,162,89,0.5)] border border-[#f8e7a0]/70',
+      text: getBrandMonogram(),
+    });
     this.headerKickerEl = el('div', {
       className: 'text-[10px] font-black uppercase tracking-[0.26em] text-[#edd26f]',
-      text: TAB_HEADERS.account.kicker,
     });
     this.headerTitleEl = el('h2', {
       className: 'text-xl sm:text-2xl font-black tracking-[0.12em] text-white drop-shadow',
-      text: TAB_HEADERS.account.title,
+    });
+
+    this.langBtn = el('button', {
+      type: 'button',
+      className:
+        'px-2.5 py-2 rounded-lg bg-[#091522]/85 hover:bg-[#12263b] border border-[#c4a259]/45 text-xs font-bold text-slate-100 cursor-pointer transition backdrop-blur-md whitespace-nowrap',
+      text: getLanguageButtonLabel(),
+      on: { click: () => toggleLocale() },
+    });
+
+    this.closeBtn = el('button', {
+      type: 'button',
+      className:
+        'px-3.5 py-2 rounded-lg bg-[#091522]/85 hover:bg-[#12263b] border border-slate-500/55 hover:border-[#edd26f]/70 text-slate-100 text-xs font-bold cursor-pointer transition backdrop-blur-md',
+      text: tr('← Fechar', '← Close'),
+      on: { click: () => this.close() },
     });
 
     this.tabsBar = el('div', { className: 'flex flex-wrap gap-2' });
     this.bodyEl = el('div', {
       className:
         'rounded-2xl border border-[#edd26f]/55 bg-[#07131f]/86 backdrop-blur-md shadow-[0_24px_70px_rgba(0,0,0,0.8)] p-5 sm:p-7 space-y-5',
-    });
-
-    const closeBtn = el('button', {
-      type: 'button',
-      className:
-        'px-3.5 py-2 rounded-lg bg-[#091522]/85 hover:bg-[#12263b] border border-slate-500/55 hover:border-[#edd26f]/70 text-slate-100 text-xs font-bold cursor-pointer transition backdrop-blur-md',
-      text: '← Fechar',
-      on: { click: () => this.close() },
     });
 
     const topBar = el(
@@ -148,24 +210,22 @@ export class AccountModal {
       el(
         'div',
         { className: 'flex items-center gap-3.5' },
-        el('div', {
-          className:
-            'w-11 h-11 rounded-xl bg-gradient-to-br from-[#edd26f] via-[#c4a259] to-[#6f501c] flex items-center justify-center text-[#140e07] font-black text-2xl shadow-[0_0_24px_rgba(196,162,89,0.5)] border border-[#f8e7a0]/70',
-          text: 'W',
-        }),
+        this.monogramEl,
         el('div', undefined, this.headerKickerEl, this.headerTitleEl)
       ),
-      closeBtn
+      el('div', { className: 'flex items-center gap-2' }, this.langBtn, this.closeBtn)
     );
 
+    this.footerLeftEl = el('span', undefined);
+    this.footerRightEl = el('span', { className: 'text-[#edd26f] font-bold' });
     const footerBar = el(
       'div',
       {
         className:
           'w-full flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300/80 border-t border-white/10 pt-3 mt-auto',
       },
-      el('span', { text: 'Progresso sincronizado com Supabase + fallback local seguro' }),
-      el('span', { className: 'text-[#edd26f] font-bold', text: 'WAR Tático — Dossiê do Comandante' })
+      this.footerLeftEl,
+      this.footerRightEl
     );
 
     const pageShell = el(
@@ -212,9 +272,21 @@ export class AccountModal {
     });
   }
 
+  refreshLocale(): void {
+    if (!this.backdrop.classList.contains('hidden')) {
+      this.render();
+    } else {
+      this.langBtn.textContent = getLanguageButtonLabel();
+      this.monogramEl.textContent = getBrandMonogram();
+      this.closeBtn.textContent = tr('← Fechar', '← Close');
+    }
+  }
+
   open(tab: AccountModalTab = 'account'): void {
     this.activeTab = tab;
     this.feedback = null;
+    this.confirmDelete = false;
+    this.draftAvatarInitialized = false;
     this.backdrop.classList.remove('hidden');
     if (this.state.profile && tab === 'friends') {
       void this.account.refreshSocial();
@@ -231,10 +303,18 @@ export class AccountModal {
   }
 
   private render(): void {
-    const meta = TAB_HEADERS[this.activeTab];
+    const meta = getTabHeaderMeta(this.activeTab);
+    this.monogramEl.textContent = getBrandMonogram();
+    this.langBtn.textContent = getLanguageButtonLabel();
+    this.closeBtn.textContent = tr('← Fechar', '← Close');
     this.headerKickerEl.textContent = meta.kicker;
     this.headerKickerEl.className = `text-[10px] font-black uppercase tracking-[0.26em] ${meta.kickerClass}`;
     this.headerTitleEl.textContent = meta.title;
+    this.footerLeftEl.textContent = tr(
+      'Dados criptografados com pgcrypto (AES-256) e proteção LGPD',
+      'Data encrypted with pgcrypto (AES-256) & strict privacy controls'
+    );
+    this.footerRightEl.textContent = `${getBrandName()} — ${tr('Dossiê do Comandante', 'Commander Dossier')}`;
     this.bodyEl.className = `rounded-2xl border ${meta.borderClass} bg-[#07131f]/86 backdrop-blur-md shadow-[0_24px_70px_rgba(0,0,0,0.8)] p-5 sm:p-7 space-y-5`;
 
     this.renderTabs();
@@ -245,8 +325,8 @@ export class AccountModal {
         el('div', {
           className:
             this.feedback.kind === 'error'
-              ? 'rounded-lg bg-red-950/70 border border-red-500/60 px-3.5 py-2 text-xs text-red-200 font-semibold'
-              : 'rounded-lg bg-emerald-950/70 border border-emerald-500/60 px-3.5 py-2 text-xs text-emerald-200 font-semibold',
+              ? 'rounded-lg bg-red-950/75 border border-red-500/65 px-3.5 py-2 text-xs text-red-200 font-semibold'
+              : 'rounded-lg bg-emerald-950/75 border border-emerald-500/65 px-3.5 py-2 text-xs text-emerald-200 font-semibold',
           text: this.feedback.text,
         })
       );
@@ -266,18 +346,24 @@ export class AccountModal {
     const pendingCount = pendingFriends + this.state.invites.length;
 
     const tabs: Array<{ id: AccountModalTab; label: string }> = [
-      { id: 'account', label: '👤 Conta' },
-      { id: 'history', label: `📜 Histórico (${this.state.history.length})` },
+      { id: 'account', label: tr('👤 Conta', '👤 Account') },
+      { id: 'history', label: `📜 ${tr('Histórico', 'History')} (${this.state.history.length})` },
       {
         id: 'achievements',
-        label: `🏆 Conquistas (${this.state.achievements.length}/${ACHIEVEMENT_CATALOG.length})`,
+        label: `🏆 ${tr('Conquistas', 'Achievements')} (${this.state.achievements.length}/${ACHIEVEMENT_CATALOG.length})`,
       },
-      { id: 'friends', label: pendingCount > 0 ? `👥 Amigos (${pendingCount})` : '👥 Amigos' },
+      {
+        id: 'friends',
+        label:
+          pendingCount > 0
+            ? `👥 ${tr('Amigos', 'Friends')} (${pendingCount})`
+            : `👥 ${tr('Amigos', 'Friends')}`,
+      },
     ];
 
     for (const tab of tabs) {
       const active = this.activeTab === tab.id;
-      const meta = TAB_HEADERS[tab.id];
+      const meta = getTabHeaderMeta(tab.id);
       this.tabsBar.append(
         el('button', {
           type: 'button',
@@ -289,6 +375,7 @@ export class AccountModal {
             click: () => {
               this.activeTab = tab.id;
               this.feedback = null;
+              this.confirmDelete = false;
               if (tab.id === 'friends' && this.state.profile) {
                 void this.account.refreshSocial();
               }
@@ -300,27 +387,266 @@ export class AccountModal {
     }
   }
 
+  private renderAvatarPicker(
+    currentPreset: AvatarPresetId,
+    currentPhoto: string | null,
+    onChange: (preset: AvatarPresetId, photo: string | null) => void
+  ): HTMLElement {
+    const fileInput = el('input', {
+      type: 'file',
+      className: 'hidden',
+      attrs: { accept: 'image/jpeg,image/png,image/webp' },
+      on: {
+        change: () => {
+          const file = fileInput.files?.[0];
+          if (!file) return;
+          fileInput.value = '';
+          void processAvatarPhotoFile(file).then((res) => {
+            if (!res.ok) {
+              this.feedback = { text: res.error, kind: 'error' };
+              this.render();
+              return;
+            }
+            this.feedback = {
+              text: tr('Foto carregada! Clique em Salvar para confirmar.', 'Photo ready! Click Save to apply.'),
+              kind: 'success',
+            };
+            onChange(currentPreset, res.dataUrl);
+          });
+        },
+      },
+    });
+
+    return el(
+      'div',
+      { className: 'rounded-xl bg-[#06101a]/90 border border-slate-700/80 p-4 space-y-3' },
+      el(
+        'div',
+        { className: 'flex flex-wrap items-center justify-between gap-3' },
+        el(
+          'div',
+          { className: 'flex items-center gap-3' },
+          createAvatarElement(currentPreset, currentPhoto, 'w-14 h-14 text-2xl'),
+          el(
+            'div',
+            undefined,
+            el('div', {
+              className: 'text-xs font-black uppercase tracking-wider text-[#edd26f]',
+              text: tr('Avatar & Foto de Perfil', 'Avatar & Profile Photo'),
+            }),
+            el('div', {
+              className: 'text-[11px] text-slate-400',
+              text: tr(
+                'Escolha um emblema militar ou envie uma foto (JPEG/PNG/WebP até 3 MB).',
+                'Pick a commander emblem or upload a photo (JPEG/PNG/WebP up to 3 MB).'
+              ),
+            })
+          )
+        ),
+        el(
+          'div',
+          { className: 'flex items-center gap-2' },
+          fileInput,
+          el('button', {
+            type: 'button',
+            className:
+              'px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer transition',
+            text: tr('📷 Enviar Foto', '📷 Upload Photo'),
+            on: { click: () => fileInput.click() },
+          }),
+          currentPhoto
+            ? el('button', {
+                type: 'button',
+                className:
+                  'px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-red-950 text-slate-300 hover:text-red-300 text-xs font-bold cursor-pointer transition',
+                text: tr('Remover', 'Remove'),
+                on: { click: () => onChange(currentPreset, null) },
+              })
+            : null
+        )
+      ),
+      el(
+        'div',
+        { className: 'grid grid-cols-4 sm:grid-cols-8 gap-2' },
+        ...AVATAR_PRESETS.map((preset) => {
+          const selected = !currentPhoto && currentPreset === preset.id;
+          return el(
+            'button',
+            {
+              type: 'button',
+              title: getAvatarLabel(preset.id),
+              className: `flex flex-col items-center gap-1 p-1.5 rounded-xl border transition cursor-pointer ${
+                selected
+                  ? 'border-[#edd26f] bg-[#1a2838] ring-2 ring-[#edd26f]/60'
+                  : 'border-slate-700/70 bg-[#08121c] hover:border-slate-500'
+              }`,
+              on: { click: () => onChange(preset.id, null) },
+            },
+            createAvatarElement(preset.id, null, 'w-8 h-8 text-sm'),
+            el('span', {
+              className: 'text-[9px] font-bold text-slate-300 truncate max-w-full',
+              text: getAvatarLabel(preset.id),
+            })
+          );
+        })
+      )
+    );
+  }
+
+  private renderLgpdPanel(): HTMLElement {
+    return el(
+      'div',
+      {
+        className:
+          'rounded-xl bg-[#06101a]/90 border border-slate-700/80 p-4 space-y-3',
+      },
+      el('div', {
+        className: 'text-xs font-black uppercase tracking-wider text-sky-300',
+        text: tr('Privacidade & Direitos LGPD', 'Privacy & Data Rights'),
+      }),
+      el('p', {
+        className: 'text-[11px] text-slate-400 leading-relaxed',
+        text: tr(
+          'Seus dados pessoais são protegidos com criptografia AES-256 (pgcrypto) e RLS restrito. Você pode baixar uma cópia ou excluir permanentemente seus dados.',
+          'Your personal data is encrypted at rest with AES-256 (pgcrypto) and strict RLS. You can export a copy or permanently erase your account anytime.'
+        ),
+      }),
+      el(
+        'div',
+        { className: 'flex flex-wrap items-center gap-2' },
+        el('button', {
+          type: 'button',
+          className:
+            'px-3.5 py-2 rounded-lg bg-sky-950/80 hover:bg-sky-900 border border-sky-500/50 text-sky-200 text-xs font-bold cursor-pointer transition',
+          text: tr('📥 Exportar meus dados (JSON)', '📥 Export my data (JSON)'),
+          on: {
+            click: () => {
+              void this.account.exportMyData().then((res) => {
+                if (!res.ok || !res.data) {
+                  this.callbacks.onToast(res.error ?? tr('Erro ao exportar.', 'Export failed.'), 'error');
+                  return;
+                }
+                triggerJsonDownload('fronteira-global-dados-lgpd.json', res.data);
+                this.callbacks.onToast(
+                  tr('Dados exportados com sucesso!', 'Data exported successfully!'),
+                  'success'
+                );
+              });
+            },
+          },
+        }),
+        this.confirmDelete
+          ? el(
+              'div',
+              { className: 'flex items-center gap-2' },
+              el('button', {
+                type: 'button',
+                disabled: this.busy,
+                className:
+                  'px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-black cursor-pointer transition',
+                text: tr('Confirmar Exclusão Definitiva', 'Confirm Permanent Deletion'),
+                on: {
+                  click: () => {
+                    this.busy = true;
+                    void this.account.deleteAccount().then((res) => {
+                      this.busy = false;
+                      this.confirmDelete = false;
+                      if (!res.ok) {
+                        this.feedback = {
+                          text: res.error ?? tr('Erro ao excluir conta.', 'Failed to delete account.'),
+                          kind: 'error',
+                        };
+                        this.render();
+                        return;
+                      }
+                      this.callbacks.onToast(
+                        tr('Conta e dados excluídos.', 'Account and data deleted.'),
+                        'info'
+                      );
+                      this.close();
+                      this.callbacks.onSignedOut();
+                    });
+                  },
+                },
+              }),
+              el('button', {
+                type: 'button',
+                className:
+                  'px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer',
+                text: tr('Cancelar', 'Cancel'),
+                on: {
+                  click: () => {
+                    this.confirmDelete = false;
+                    this.render();
+                  },
+                },
+              })
+            )
+          : el('button', {
+              type: 'button',
+              className:
+                'px-3.5 py-2 rounded-lg bg-red-950/70 hover:bg-red-900/80 border border-red-500/45 text-red-200 text-xs font-bold cursor-pointer transition',
+              text: tr('🗑️ Excluir meus dados / conta', '🗑️ Delete my account / data'),
+              on: {
+                click: () => {
+                  this.confirmDelete = true;
+                  this.render();
+                },
+              },
+            })
+      )
+    );
+  }
+
   private renderAccountTab(): void {
     const profile = this.state.profile;
     const inputStyle =
       'w-full px-3 py-2 rounded-lg bg-[#08121c] border border-slate-700 focus:border-[#c4a259] outline-none text-xs text-white';
 
     if (!this.state.supabaseConfigured) {
+      if (!this.draftAvatarInitialized) {
+        this.draftAvatarPreset = this.state.guestAvatarPreset;
+        this.draftAvatarPhoto = this.state.guestAvatarPhoto;
+        this.draftAvatarInitialized = true;
+      }
       this.bodyEl.append(
         el(
           'div',
-          { className: 'rounded-xl bg-amber-950/40 border border-amber-500/45 p-4 space-y-2 text-xs text-amber-100' },
-          el('div', { className: 'font-extrabold text-amber-200', text: '⚠️ Supabase ainda não conectado' }),
+          {
+            className:
+              'rounded-xl bg-amber-950/40 border border-amber-500/45 p-4 space-y-2 text-xs text-amber-100',
+          },
+          el('div', {
+            className: 'font-extrabold text-amber-200',
+            text: tr('⚠️ Modo Convidado Local', '⚠️ Local Guest Mode'),
+          }),
           el('p', {
             className: 'leading-relaxed text-amber-100/90',
-            text: 'Seu histórico e suas conquistas já estão funcionando localmente neste navegador! Para ativar criação de contas na nuvem e lista de amigos, configure SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY — veja docs/11-deploy-dev-prod-vercel.md.',
+            text: tr(
+              'Seu avatar, foto, histórico e conquistas funcionam localmente neste navegador.',
+              'Your avatar, photo, history, and achievements are stored locally in this browser.'
+            ),
           })
-        )
+        ),
+        this.renderAvatarPicker(this.draftAvatarPreset, this.draftAvatarPhoto, (preset, photo) => {
+          this.draftAvatarPreset = preset;
+          this.draftAvatarPhoto = photo;
+          this.account.updateGuestAvatar({ avatarPreset: preset, avatarPhoto: photo });
+          this.callbacks.onToast(tr('Avatar salvo!', 'Avatar saved!'), 'success');
+          this.render();
+        }),
+        this.renderLgpdPanel()
       );
       return;
     }
 
     if (profile) {
+      if (!this.draftAvatarInitialized) {
+        this.draftAvatarPreset = profile.avatarPreset;
+        this.draftAvatarPhoto = profile.avatarPhoto;
+        this.draftAvatarInitialized = true;
+      }
+
       const displayInput = el('input', {
         type: 'text',
         maxLength: MAX_PLAYER_NAME_LENGTH,
@@ -333,43 +659,58 @@ export class AccountModal {
           className: inputStyle,
           value: profile.favoriteEmpire,
         },
-        ...ARMY_COLORS.map((c) =>
-          el('option', {
+        ...ARMY_COLORS.map((c) => {
+          const entry = getLocalizedEmpire(c, ARMY_PALETTE[c]);
+          return el('option', {
             value: c,
-            text: `${ARMY_PALETTE[c].emperor} — ${ARMY_PALETTE[c].empire} (${ARMY_PALETTE[c].label})`,
-          })
-        )
+            text: `${entry.emperor} — ${entry.empire} (${entry.label})`,
+          });
+        })
       );
 
       this.bodyEl.append(
         el(
           'div',
-          { className: 'rounded-xl bg-[#08121c] border border-[#c4a259]/40 p-4 flex flex-wrap items-center justify-between gap-3' },
+          {
+            className:
+              'rounded-xl bg-[#08121c] border border-[#c4a259]/40 p-4 flex flex-wrap items-center justify-between gap-3',
+          },
           el(
             'div',
-            undefined,
-            el('div', { className: 'text-lg font-extrabold text-white', text: profile.displayName }),
-            el('div', { className: 'text-xs text-slate-400', text: `@${profile.username}${profile.email ? ` • ${profile.email}` : ''}` })
+            { className: 'flex items-center gap-3' },
+            createAvatarElement(this.draftAvatarPreset, this.draftAvatarPhoto, 'w-12 h-12 text-xl'),
+            el(
+              'div',
+              undefined,
+              el('div', { className: 'text-lg font-extrabold text-white', text: profile.displayName }),
+              el('div', {
+                className: 'text-xs text-slate-400',
+                text: `@${profile.username}${profile.email ? ` • ${profile.email}` : ''}`,
+              })
+            )
           ),
-          el(
-            'button',
-            {
-              type: 'button',
-              className: 'px-3 py-1.5 rounded-lg bg-[#c4a259]/20 hover:bg-[#c4a259]/35 border border-[#c4a259]/50 text-[#edd26f] font-mono text-xs font-bold',
-              text: `Código: ${profile.friendCode} (copiar)`,
-              on: {
-                click: () => {
-                  void copyToClipboard(profile.friendCode).then((ok) => {
-                    this.callbacks.onToast(
-                      ok ? `Código ${profile.friendCode} copiado!` : profile.friendCode,
-                      'success'
-                    );
-                  });
-                },
+          el('button', {
+            type: 'button',
+            className:
+              'px-3 py-1.5 rounded-lg bg-[#c4a259]/20 hover:bg-[#c4a259]/35 border border-[#c4a259]/50 text-[#edd26f] font-mono text-xs font-bold cursor-pointer',
+            text: `${tr('Código', 'Code')}: ${profile.friendCode} (${tr('copiar', 'copy')})`,
+            on: {
+              click: () => {
+                void copyToClipboard(profile.friendCode).then((ok) => {
+                  this.callbacks.onToast(
+                    ok ? tr(`Código ${profile.friendCode} copiado!`, `Code ${profile.friendCode} copied!`) : profile.friendCode,
+                    'success'
+                  );
+                });
               },
-            }
-          )
+            },
+          })
         ),
+        this.renderAvatarPicker(this.draftAvatarPreset, this.draftAvatarPhoto, (preset, photo) => {
+          this.draftAvatarPreset = preset;
+          this.draftAvatarPhoto = photo;
+          this.render();
+        }),
         el(
           'form',
           {
@@ -377,18 +718,34 @@ export class AccountModal {
             on: {
               submit: (e) => {
                 e.preventDefault();
+                if (isBlockedName(displayInput.value)) {
+                  this.feedback = {
+                    text: tr(
+                      'Este nome não é permitido pelas regras de comunidade.',
+                      'This display name violates community guidelines.'
+                    ),
+                    kind: 'error',
+                  };
+                  this.render();
+                  return;
+                }
                 this.busy = true;
                 this.feedback = null;
                 void this.account
                   .updateProfile({
                     displayName: displayInput.value,
                     favoriteEmpire: empireSelect.value as ArmyColor,
+                    avatarPreset: this.draftAvatarPreset,
+                    avatarPhoto: this.draftAvatarPhoto,
                   })
                   .then((res) => {
                     this.busy = false;
                     this.feedback = res.ok
-                      ? { text: 'Perfil atualizado!', kind: 'success' }
-                      : { text: res.error ?? 'Erro ao salvar perfil.', kind: 'error' };
+                      ? { text: tr('Perfil atualizado!', 'Profile updated!'), kind: 'success' }
+                      : {
+                          text: res.error ?? tr('Erro ao salvar perfil.', 'Failed to save profile.'),
+                          kind: 'error',
+                        };
                     this.render();
                   });
               },
@@ -397,27 +754,38 @@ export class AccountModal {
           el(
             'label',
             { className: 'block space-y-1' },
-            el('span', { className: 'text-[11px] font-semibold text-slate-300', text: 'Nome de Comandante (máx. 16)' }),
+            el('span', {
+              className: 'text-[11px] font-semibold text-slate-300',
+              text: tr('Nome de Comandante (máx. 16)', 'Commander Name (max 16)'),
+            }),
             displayInput
           ),
           el(
             'label',
             { className: 'block space-y-1' },
-            el('span', { className: 'text-[11px] font-semibold text-slate-300', text: 'Império Favorito' }),
+            el('span', {
+              className: 'text-[11px] font-semibold text-slate-300',
+              text: tr('Império Favorito', 'Favorite Empire'),
+            }),
             empireSelect
           ),
           el(
             'div',
-            { className: 'flex items-center justify-between pt-2' },
+            { className: 'flex flex-wrap items-center justify-between gap-2 pt-2' },
             el('button', {
               type: 'button',
-              className: 'px-4 py-2 rounded-lg bg-red-950/70 hover:bg-red-900/80 border border-red-500/40 text-red-200 text-xs font-bold',
-              text: 'Sair da Conta',
+              className:
+                'px-4 py-2 rounded-lg bg-red-950/70 hover:bg-red-900/80 border border-red-500/40 text-red-200 text-xs font-bold cursor-pointer',
+              text: tr('Sair da Conta', 'Sign Out'),
               on: {
                 click: () => {
                   void this.account.signOut().then(() => {
-                    this.callbacks.onToast('Você saiu da sua conta.', 'info');
-                    this.render();
+                    this.callbacks.onToast(
+                      tr('Você saiu da sua conta.', 'You signed out.'),
+                      'info'
+                    );
+                    this.close();
+                    this.callbacks.onSignedOut();
                   });
                 },
               },
@@ -425,16 +793,27 @@ export class AccountModal {
             el('button', {
               type: 'submit',
               disabled: this.busy,
-              className: 'px-5 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-50 text-slate-950 font-extrabold text-xs',
-              text: this.busy ? 'Salvando...' : 'Salvar Perfil',
+              className:
+                'px-5 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-50 text-slate-950 font-extrabold text-xs cursor-pointer',
+              text: this.busy ? tr('Salvando...', 'Saving...') : tr('Salvar Perfil', 'Save Profile'),
             })
           )
-        )
+        ),
+        this.renderLgpdPanel()
       );
       return;
     }
 
-    // Logged-out Auth Form (Login / Sign Up)
+    // Logged-out guest view (Supabase configured, user entered as guest)
+    if (!this.draftAvatarInitialized) {
+      this.draftAvatarPreset = this.state.guestAvatarPreset;
+      this.draftAvatarPhoto = this.state.guestAvatarPhoto;
+      this.draftAvatarInitialized = true;
+    }
+
+    const honeypot = createHoneypotField();
+    const submitGuard = createSubmitGuard(500, 1200);
+
     const toggle = el(
       'div',
       { className: 'flex gap-2' },
@@ -442,9 +821,9 @@ export class AccountModal {
         type: 'button',
         className:
           this.authMode === 'login'
-            ? 'flex-1 py-2 rounded-lg bg-sky-600 text-white text-xs font-bold'
-            : 'flex-1 py-2 rounded-lg bg-[#08121c] border border-slate-700 text-slate-300 text-xs font-bold',
-        text: 'Entrar',
+            ? 'flex-1 py-2 rounded-lg bg-sky-600 text-white text-xs font-bold cursor-pointer'
+            : 'flex-1 py-2 rounded-lg bg-[#08121c] border border-slate-700 text-slate-300 text-xs font-bold cursor-pointer',
+        text: tr('Entrar', 'Sign In'),
         on: {
           click: () => {
             this.authMode = 'login';
@@ -457,9 +836,9 @@ export class AccountModal {
         type: 'button',
         className:
           this.authMode === 'signup'
-            ? 'flex-1 py-2 rounded-lg bg-[#c4a259] text-slate-950 text-xs font-extrabold'
-            : 'flex-1 py-2 rounded-lg bg-[#08121c] border border-slate-700 text-slate-300 text-xs font-bold',
-        text: 'Criar Conta',
+            ? 'flex-1 py-2 rounded-lg bg-[#c4a259] text-slate-950 text-xs font-extrabold cursor-pointer'
+            : 'flex-1 py-2 rounded-lg bg-[#08121c] border border-slate-700 text-slate-300 text-xs font-bold cursor-pointer',
+        text: tr('Criar Conta', 'Sign Up'),
         on: {
           click: () => {
             this.authMode = 'signup';
@@ -470,12 +849,27 @@ export class AccountModal {
       })
     );
 
-    const emailInput = el('input', { type: 'email', attrs: { required: '' }, placeholder: 'voce@exemplo.com', className: inputStyle });
-    const passInput = el('input', { type: 'password', attrs: { required: '' }, placeholder: 'Mínimo 6 caracteres', className: inputStyle });
-    const userInput = el('input', { type: 'text', maxLength: 16, attrs: { required: '' }, placeholder: 'ex: general_ana', className: inputStyle });
-    const nameInput = el('input', { type: 'text', maxLength: MAX_PLAYER_NAME_LENGTH, attrs: { required: '' }, placeholder: 'Ex: General Ana', className: inputStyle });
+    const emailInput = el('input', { type: 'email', attrs: { required: '' }, placeholder: 'you@example.com', className: inputStyle });
+    const passInput = el('input', {
+      type: 'password',
+      attrs: { required: '' },
+      placeholder:
+        this.authMode === 'login'
+          ? tr('Sua senha', 'Your password')
+          : tr('8+ chars, A-Z, a-z e # @ !', '8+ chars, A-Z, a-z & # @ !'),
+      className: inputStyle,
+    });
+    const userInput = el('input', { type: 'text', maxLength: 16, attrs: { required: '' }, placeholder: 'general_alex', className: inputStyle });
+    const nameInput = el('input', { type: 'text', maxLength: MAX_PLAYER_NAME_LENGTH, attrs: { required: '' }, placeholder: 'General Alex', className: inputStyle });
 
     this.bodyEl.append(
+      this.renderAvatarPicker(this.draftAvatarPreset, this.draftAvatarPhoto, (preset, photo) => {
+        this.draftAvatarPreset = preset;
+        this.draftAvatarPhoto = photo;
+        this.account.updateGuestAvatar({ avatarPreset: preset, avatarPhoto: photo });
+        this.callbacks.onToast(tr('Avatar salvo!', 'Avatar saved!'), 'success');
+        this.render();
+      }),
       toggle,
       el(
         'form',
@@ -484,6 +878,29 @@ export class AccountModal {
           on: {
             submit: (e) => {
               e.preventDefault();
+              if (honeypot.isTripped() || !submitGuard.canSubmit()) return;
+              if (this.authMode === 'signup') {
+                if (isBlockedName(userInput.value) || isBlockedName(nameInput.value)) {
+                  this.feedback = {
+                    text: tr('Nome não permitido.', 'Name not allowed.'),
+                    kind: 'error',
+                  };
+                  this.render();
+                  return;
+                }
+                if (!validatePassword(passInput.value).valid) {
+                  this.feedback = {
+                    text: tr(
+                      'A senha precisa ter 8+ caracteres, maiúscula, minúscula e símbolo (#, @ ou !).',
+                      'Password requires 8+ chars, uppercase, lowercase, and a symbol (#, @, or !).'
+                    ),
+                    kind: 'error',
+                  };
+                  this.render();
+                  return;
+                }
+              }
+              submitGuard.markSubmitted();
               this.busy = true;
               this.feedback = null;
               const promise =
@@ -497,47 +914,48 @@ export class AccountModal {
                     });
               void promise.then((res) => {
                 this.busy = false;
-                if (res.ok) {
-                  this.feedback = {
-                    text:
-                      this.authMode === 'signup'
-                        ? 'Conta criada! Se o Supabase exigir confirmação de e-mail, confira sua caixa de entrada.'
-                        : 'Login realizado com sucesso!',
-                    kind: 'success',
-                  };
-                } else {
-                  this.feedback = { text: res.error ?? 'Erro de autenticação.', kind: 'error' };
-                }
+                this.draftAvatarInitialized = false;
+                this.feedback = res.ok
+                  ? {
+                      text:
+                        this.authMode === 'signup'
+                          ? tr('Conta criada! Confira seu e-mail.', 'Account created! Check your email.')
+                          : tr('Login realizado!', 'Signed in!'),
+                      kind: 'success',
+                    }
+                  : { text: res.error ?? tr('Erro de autenticação.', 'Auth error.'), kind: 'error' };
                 this.render();
               });
             },
           },
         },
+        honeypot.element,
         this.authMode === 'signup'
           ? el(
               'div',
               { className: 'grid grid-cols-1 sm:grid-cols-2 gap-3' },
-              el('label', { className: 'block space-y-1' }, el('span', { className: 'text-[11px] font-semibold text-slate-300', text: 'Usuário único (@)' }), userInput),
-              el('label', { className: 'block space-y-1' }, el('span', { className: 'text-[11px] font-semibold text-slate-300', text: 'Nome de Comandante' }), nameInput)
+              el('label', { className: 'block space-y-1' }, el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('Usuário único (@)', 'Username (@)') }), userInput),
+              el('label', { className: 'block space-y-1' }, el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('Nome de Comandante', 'Commander Name') }), nameInput)
             )
           : '',
-        el('label', { className: 'block space-y-1' }, el('span', { className: 'text-[11px] font-semibold text-slate-300', text: 'E-mail' }), emailInput),
-        el('label', { className: 'block space-y-1' }, el('span', { className: 'text-[11px] font-semibold text-slate-300', text: 'Senha' }), passInput),
+        el('label', { className: 'block space-y-1' }, el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('E-mail', 'Email') }), emailInput),
+        el('label', { className: 'block space-y-1' }, el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('Senha', 'Password') }), passInput),
         el(
           'div',
           { className: 'flex justify-end pt-1' },
           el('button', {
             type: 'submit',
             disabled: this.busy,
-            className: 'px-6 py-2.5 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-50 text-slate-950 font-extrabold text-xs',
-            text: this.busy ? 'Aguarde...' : this.authMode === 'login' ? 'Entrar' : 'Criar Conta Grátis',
+            className: 'px-6 py-2.5 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-50 text-slate-950 font-extrabold text-xs cursor-pointer',
+            text: this.busy
+              ? tr('Aguarde...', 'Wait...')
+              : this.authMode === 'login'
+                ? tr('Entrar', 'Sign In')
+                : tr('Criar Conta Grátis', 'Create Account'),
           })
         )
       ),
-      el('p', {
-        className: 'text-[11px] text-slate-400 text-center',
-        text: 'Você também pode jogar como convidado sem criar conta.',
-      })
+      this.renderLgpdPanel()
     );
   }
 
@@ -560,10 +978,10 @@ export class AccountModal {
       el(
         'div',
         { className: 'grid grid-cols-2 sm:grid-cols-4 gap-3' },
-        statCard('Partidas', String(total), 'bg-sky-950/45 border-sky-400/45', 'text-sky-300'),
-        statCard('Vitórias', String(wins), 'bg-emerald-950/45 border-emerald-400/45', 'text-emerald-300'),
-        statCard('Taxa Vitória', `${winRate}%`, 'bg-[#211a08]/70 border-[#edd26f]/50', 'text-[#edd26f]'),
-        statCard('Conquistas', String(totalConquests), 'bg-amber-950/45 border-amber-400/45', 'text-amber-300')
+        statCard(tr('Partidas', 'Matches'), String(total), 'bg-sky-950/45 border-sky-400/45', 'text-sky-300'),
+        statCard(tr('Vitórias', 'Wins'), String(wins), 'bg-emerald-950/45 border-emerald-400/45', 'text-emerald-300'),
+        statCard(tr('Taxa Vitória', 'Win Rate'), `${winRate}%`, 'bg-[#211a08]/70 border-[#edd26f]/50', 'text-[#edd26f]'),
+        statCard(tr('Conquistas', 'Conquests'), String(totalConquests), 'bg-amber-950/45 border-amber-400/45', 'text-amber-300')
       )
     );
 
@@ -571,7 +989,10 @@ export class AccountModal {
       this.bodyEl.append(
         el('div', {
           className: 'rounded-xl bg-[#06101a]/90 border border-slate-700/80 p-8 text-center text-xs text-slate-300',
-          text: 'Nenhuma partida registrada ainda. Conclua uma guerra para preencher seu histórico!',
+          text: tr(
+            'Nenhuma partida registrada ainda. Conclua uma batalha para preencher seu histórico!',
+            'No matches recorded yet. Finish a battle to populate your history!'
+          ),
         })
       );
       return;
@@ -580,6 +1001,7 @@ export class AccountModal {
     const list = el('div', { className: 'space-y-2.5' });
     for (const item of history) {
       const pal = ARMY_PALETTE[item.selfEmpireColor];
+      const emp = getLocalizedEmpire(item.selfEmpireColor, pal);
       list.append(
         el(
           'div',
@@ -598,9 +1020,9 @@ export class AccountModal {
               { className: 'flex items-center gap-2 text-xs font-extrabold' },
               el('span', {
                 className: item.selfWon ? 'text-emerald-300' : 'text-rose-300',
-                text: item.selfWon ? '🏆 VITÓRIA' : '⚔️ DERROTA',
+                text: item.selfWon ? tr('🏆 VITÓRIA', '🏆 VICTORY') : tr('⚔️ DERROTA', '⚔️ DEFEAT'),
               }),
-              el('span', { style: { color: pal.emblem }, text: `• ${pal.empire}` }),
+              el('span', { style: { color: pal.emblem }, text: `• ${emp.empire}` }),
               el('span', {
                 className: 'text-[10px] px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-700 text-slate-200 font-semibold uppercase',
                 text: item.mode === 'online' ? 'Online' : 'Local',
@@ -608,16 +1030,16 @@ export class AccountModal {
             ),
             el('div', {
               className: 'text-[11px] text-slate-300/85',
-              text: `Vencedor: ${item.winnerName} • ${item.rounds} rodadas • ${formatDuration(item.durationSec)} • ${formatDate(item.endedAt)}`,
+              text: `${tr('Vencedor', 'Winner')}: ${item.winnerName} • ${item.rounds} ${tr('rodadas', 'rounds')} • ${formatDuration(item.durationSec)} • ${formatDate(item.endedAt)}`,
             })
           ),
           el(
             'div',
             { className: 'flex items-center gap-2.5 text-[11px] font-mono text-slate-200 shrink-0' },
-            el('span', { title: 'Batalhas', text: `⚔${item.battles}` }),
-            el('span', { title: 'Conquistas', text: `🚩${item.conquests}` }),
-            el('span', { title: 'Eliminações', text: `💀${item.eliminations}` }),
-            el('span', { title: 'Trocas', text: `🃏${item.cardsTraded}` })
+            el('span', { text: `⚔${item.battles}` }),
+            el('span', { text: `🚩${item.conquests}` }),
+            el('span', { text: `💀${item.eliminations}` }),
+            el('span', { text: `🃏${item.cardsTraded}` })
           )
         )
       );
@@ -636,7 +1058,10 @@ export class AccountModal {
         el(
           'div',
           { className: 'flex items-center justify-between text-xs font-bold' },
-          el('span', { className: 'text-[#edd26f]', text: `${unlockedMap.size} de ${ACHIEVEMENT_CATALOG.length} desbloqueadas` }),
+          el('span', {
+            className: 'text-[#edd26f]',
+            text: `${unlockedMap.size} ${tr('de', 'of')} ${ACHIEVEMENT_CATALOG.length} ${tr('desbloqueadas', 'unlocked')}`,
+          }),
           el('span', { className: 'text-slate-400 font-mono', text: `${pct}%` })
         ),
         el(
@@ -654,14 +1079,13 @@ export class AccountModal {
     for (const def of ACHIEVEMENT_CATALOG) {
       const unlockedAt = unlockedMap.get(def.id);
       const rarity = RARITY_STYLES[def.rarity];
+      const text = getLocalizedAchievement(def.id, def.title, def.description);
       grid.append(
         el(
           'div',
           {
             className: `rounded-xl border p-3.5 flex items-start gap-3 transition ${
-              unlockedAt
-                ? rarity.cardClassName
-                : 'bg-[#060f19]/80 border-slate-800/80 opacity-55'
+              unlockedAt ? rarity.cardClassName : 'bg-[#060f19]/80 border-slate-800/80 opacity-55'
             }`,
           },
           el('div', {
@@ -674,17 +1098,17 @@ export class AccountModal {
             el(
               'div',
               { className: 'flex items-center justify-between gap-2' },
-              el('span', { className: 'text-xs font-extrabold text-white truncate', text: def.title }),
+              el('span', { className: 'text-xs font-extrabold text-white truncate', text: text.title }),
               el('span', {
                 className: `text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border shrink-0 ${rarity.className}`,
-                text: rarity.label,
+                text: tr(rarity.labelPt, rarity.labelEn),
               })
             ),
-            el('div', { className: 'text-[11px] text-slate-300 leading-snug', text: def.description }),
+            el('div', { className: 'text-[11px] text-slate-300 leading-snug', text: text.description }),
             unlockedAt
               ? el('div', {
                   className: 'text-[10px] text-emerald-300 font-semibold',
-                  text: `Desbloqueada em ${formatDate(unlockedAt)}`,
+                  text: `${tr('Desbloqueada em', 'Unlocked on')} ${formatDate(unlockedAt)}`,
                 })
               : null
           )
@@ -700,8 +1124,14 @@ export class AccountModal {
         el('div', {
           className: 'rounded-xl bg-[#08121c] border border-slate-800 p-6 text-center text-xs text-slate-300 space-y-2',
           text: this.state.supabaseConfigured
-            ? 'Entre na sua conta para adicionar amigos e enviar convites de sala.'
-            : 'Configure o Supabase (docs/10-supabase-contas.md) para ativar a lista de amigos e convites online.',
+            ? tr(
+                'Entre na sua conta para adicionar amigos e enviar convites de sala.',
+                'Sign in to add friends and send room invites.'
+              )
+            : tr(
+                'Configure o Supabase para ativar a lista de amigos e convites online.',
+                'Configure Supabase to enable online friends and room invites.'
+              ),
         })
       );
       return;
@@ -711,7 +1141,7 @@ export class AccountModal {
     const addInput = el('input', {
       type: 'text',
       maxLength: 20,
-      placeholder: '@usuario ou WAR-XXXX',
+      placeholder: tr('@usuario ou FRT-XXXX', '@username or FRT-XXXX'),
       className: 'flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#08121c] border border-slate-700 focus:border-[#c4a259] outline-none text-xs text-white',
     });
 
@@ -728,9 +1158,15 @@ export class AccountModal {
                 this.busy = false;
                 if (res.ok) {
                   addInput.value = '';
-                  this.feedback = { text: 'Solicitação de amizade enviada!', kind: 'success' };
+                  this.feedback = {
+                    text: tr('Solicitação de amizade enviada!', 'Friend request sent!'),
+                    kind: 'success',
+                  };
                 } else {
-                  this.feedback = { text: res.error ?? 'Erro ao adicionar amigo.', kind: 'error' };
+                  this.feedback = {
+                    text: res.error ?? tr('Erro ao adicionar amigo.', 'Failed to add friend.'),
+                    kind: 'error',
+                  };
                 }
                 this.render();
               });
@@ -743,15 +1179,19 @@ export class AccountModal {
           disabled: this.busy,
           className:
             'px-4 py-2 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 disabled:opacity-50 text-slate-950 font-black text-xs shrink-0 cursor-pointer transition shadow',
-          text: '+ Adicionar',
+          text: tr('+ Adicionar', '+ Add'),
         })
       )
     );
 
-    // Incoming Room Invites
     if (this.state.invites.length > 0) {
       const box = el('div', { className: 'space-y-2' });
-      box.append(el('h3', { className: 'text-[11px] font-black uppercase tracking-wider text-sky-300', text: 'Convites de Sala' }));
+      box.append(
+        el('h3', {
+          className: 'text-[11px] font-black uppercase tracking-wider text-sky-300',
+          text: tr('Convites de Sala', 'Room Invites'),
+        })
+      );
       for (const inv of this.state.invites) {
         box.append(
           el(
@@ -759,15 +1199,15 @@ export class AccountModal {
             { className: 'rounded-xl bg-sky-950/40 border border-sky-500/50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2' },
             el('div', {
               className: 'text-xs text-sky-100',
-              text: `${inv.fromDisplayName} convidou você para a sala ${inv.roomCode}`,
+              text: `${inv.fromDisplayName} ${tr('convidou você para a sala', 'invited you to room')} ${inv.roomCode}`,
             }),
             el(
               'div',
               { className: 'flex items-center gap-2' },
               el('button', {
                 type: 'button',
-                className: 'px-3 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs',
-                text: 'Entrar',
+                className: 'px-3 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer',
+                text: tr('Entrar', 'Join'),
                 on: {
                   click: () => {
                     this.close();
@@ -777,11 +1217,9 @@ export class AccountModal {
               }),
               el('button', {
                 type: 'button',
-                className: 'px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs',
-                text: 'Ignorar',
-                on: {
-                  click: () => void this.account.dismissRoomInvite(inv.id),
-                },
+                className: 'px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs cursor-pointer',
+                text: tr('Ignorar', 'Dismiss'),
+                on: { click: () => void this.account.dismissRoomInvite(inv.id) },
               })
             )
           )
@@ -790,13 +1228,17 @@ export class AccountModal {
       this.bodyEl.append(box);
     }
 
-    // Incoming Friend Requests
     const incoming = this.state.friends.filter(
       (f) => f.status === 'pending' && f.direction === 'incoming'
     );
     if (incoming.length > 0) {
       const box = el('div', { className: 'space-y-2' });
-      box.append(el('h3', { className: 'text-[11px] font-black uppercase tracking-wider text-amber-300', text: 'Solicitações Recebidas' }));
+      box.append(
+        el('h3', {
+          className: 'text-[11px] font-black uppercase tracking-wider text-amber-300',
+          text: tr('Solicitações Recebidas', 'Incoming Requests'),
+        })
+      );
       for (const req of incoming) {
         box.append(
           el(
@@ -808,14 +1250,14 @@ export class AccountModal {
               { className: 'flex items-center gap-1.5 shrink-0' },
               el('button', {
                 type: 'button',
-                className: 'px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs',
-                text: 'Aceitar',
+                className: 'px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer',
+                text: tr('Aceitar', 'Accept'),
                 on: { click: () => void this.account.respondFriendRequest(req.friendshipId, true) },
               }),
               el('button', {
                 type: 'button',
-                className: 'px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs',
-                text: 'Recusar',
+                className: 'px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs cursor-pointer',
+                text: tr('Recusar', 'Decline'),
                 on: { click: () => void this.account.respondFriendRequest(req.friendshipId, false) },
               })
             )
@@ -825,20 +1267,26 @@ export class AccountModal {
       this.bodyEl.append(box);
     }
 
-    // Accepted Friends
     const accepted = this.state.friends.filter((f) => f.status === 'accepted');
     const friendsBox = el('div', { className: 'space-y-2' });
-    friendsBox.append(el('h3', { className: 'text-[11px] font-black uppercase tracking-wider text-slate-400', text: `Seus Amigos (${accepted.length})` }));
+    friendsBox.append(
+      el('h3', {
+        className: 'text-[11px] font-black uppercase tracking-wider text-slate-400',
+        text: `${tr('Seus Amigos', 'Your Friends')} (${accepted.length})`,
+      })
+    );
     if (accepted.length === 0) {
       friendsBox.append(
         el('div', {
           className: 'rounded-xl bg-[#08121c] border border-slate-800 p-4 text-center text-xs text-slate-400',
-          text: `Compartilhe seu código ${this.state.profile.friendCode} ou adicione amigos pelo @usuario.`,
+          text: tr(
+            `Compartilhe seu código ${this.state.profile.friendCode} ou adicione amigos pelo @usuario.`,
+            `Share your code ${this.state.profile.friendCode} or add friends by @username.`
+          ),
         })
       );
     } else {
       for (const friend of accepted) {
-        const pal = ARMY_PALETTE[friend.favoriteEmpire];
         friendsBox.append(
           el(
             'div',
@@ -846,7 +1294,7 @@ export class AccountModal {
             el(
               'div',
               { className: 'flex items-center gap-2.5 min-w-0' },
-              el('span', { className: 'w-3.5 h-3.5 rounded-full shrink-0', style: { backgroundColor: pal.fill } }),
+              createAvatarElement(friend.avatarPreset ?? 'marshal', null, 'w-8 h-8 text-sm'),
               el(
                 'div',
                 { className: 'min-w-0' },
@@ -860,15 +1308,15 @@ export class AccountModal {
               activeRoom
                 ? el('button', {
                     type: 'button',
-                    className: 'px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs',
-                    text: `Convidar (${activeRoom})`,
+                    className: 'px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer',
+                    text: `${tr('Convidar', 'Invite')} (${activeRoom})`,
                     on: {
                       click: () => {
                         void this.account.sendRoomInvite(friend.profileId, activeRoom).then((res) => {
                           this.callbacks.onToast(
                             res.ok
-                              ? `Convite enviado para ${friend.displayName}!`
-                              : res.error ?? 'Erro ao convidar.',
+                              ? tr(`Convite enviado para ${friend.displayName}!`, `Invite sent to ${friend.displayName}!`)
+                              : res.error ?? tr('Erro ao convidar.', 'Invite failed.'),
                             res.ok ? 'success' : 'error'
                           );
                         });
@@ -878,8 +1326,8 @@ export class AccountModal {
                 : null,
               el('button', {
                 type: 'button',
-                className: 'px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-red-950 text-slate-400 hover:text-red-300 text-xs',
-                text: 'Remover',
+                className: 'px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-red-950 text-slate-400 hover:text-red-300 text-xs cursor-pointer',
+                text: tr('Remover', 'Remove'),
                 on: { click: () => void this.account.removeFriend(friend.friendshipId) },
               })
             )

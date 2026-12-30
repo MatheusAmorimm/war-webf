@@ -1,69 +1,57 @@
-# 10 — Supabase: Contas, Histórico, Conquistas, Amigos e Banco de Produção ($0 Free Tier)
+# 10 — Supabase: Contas, Histórico, Conquistas, Amigos e LGPD ($0 Free Tier)
 
-O backend usa **Supabase** (Postgres + Auth + RLS) integrado à **Vercel** com foco em **custo zero ($0/mês)**.
+O backend usa **Supabase** (Postgres + Auth + `pgcrypto`/Vault + RLS restrito) integrado à **Vercel** com foco em **custo zero ($0/mês)** e conformidade com a **LGPD**.
 
 ---
 
 ## 1. Garantia de custo $0 (Free Tier)
 
-O plano **Free** do Supabase e o plano **Hobby** da Vercel **não pedem cartão de crédito** e **não cobram automaticamente** se algum limite for atingido:
+O plano **Free** do Supabase e o plano **Hobby** da Vercel **não pedem cartão de crédito** e **não cobram automaticamente**:
 
-| Recurso | Limite Gratuito Supabase | O que acontece se atingir |
-|---------|--------------------------|---------------------------|
+| Recurso | Limite Gratuito Supabase | Uso no Fronteira Global |
+|---------|--------------------------|-------------------------|
 | Projetos ativos | Até **2** projetos | Ideal para `dev` + `prod` |
-| Banco Postgres | **500 MB** | Milhares de partidas (cada partida ocupa poucos KB) |
-| Usuários ativos (MAU) | **50.000 / mês** | Sobra para grupo de amigos e comunidade |
-| Tráfego (Egress) | **5 GB / mês** | Apenas JSON leve de perfis/histórico/amigos |
-| Inatividade | Pausa após **7 dias** sem uso | Não cobra nada; basta clicar em **Restore** no painel |
-
-> **Resumo:** enquanto você permanecer no plano **Free** (sem cadastrar cartão e sem fazer upgrade manual), **a fatura é sempre R$ 0,00**.
+| Banco Postgres | **500 MB** | Milhares de partidas + avatares compactados (160×160 JPEG) |
+| Usuários ativos (MAU) | **50.000 / mês** | Sobra para lançamento público |
+| Tráfego (Egress) | **5 GB / mês** | Apenas JSON leve e RPCs seguras |
+| Inatividade | Pausa após **7 dias** sem uso | Não cobra; clique em **Restore** no painel |
 
 ---
 
-## 2. Passo a passo para o Banco de Dados de Produção
+## 2. Migrations SQL (aplicar em ordem no SQL Editor)
 
-### Passo 1 — Criar o projeto de produção (separado do dev)
-1. Acesse [supabase.com](https://supabase.com) → sua organização (**War-Webf**).
-2. *(O projeto `war-tatico` / `qozsfqnoptnfvtlkkqsa` já criado pode servir como **Produção** imediatamente, ou você pode criar um 2º projeto gratuito chamado `war-tatico-dev` para testes.)*
-3. Escolha a região **`sa-east-1` (São Paulo)** para menor latência.
+1. Execute [`supabase/migrations/001_accounts_history_achievements_friends.sql`](../supabase/migrations/001_accounts_history_achievements_friends.sql).
+2. Execute [`supabase/migrations/002_lgpd_pgcrypto_avatars_moderation.sql`](../supabase/migrations/002_lgpd_pgcrypto_avatars_moderation.sql).
 
-### Passo 2 — Aplicar o schema SQL (com RLS)
-1. No projeto de produção, abra **SQL Editor → New query**.
-2. Cole o conteúdo de [`supabase/migrations/001_accounts_history_achievements_friends.sql`](../supabase/migrations/001_accounts_history_achievements_friends.sql) e clique em **Run**.
-3. Vá em **Database → Advisors** (Security e Performance) e confirme **`0` alertas de segurança**.
-
-### Passo 3 — Configurar Autenticação para o domínio oficial
-1. Vá em **Authentication → URL Configuration**:
-   - **Site URL:** `https://war.seudominio.com.br`
-   - **Redirect URLs:** adicione `https://war.seudominio.com.br` e `https://*.vercel.app`
-2. Vá em **Authentication → Providers → Email**:
-   - Para facilitar a entrada dos amigos, desative **Confirm email** *(opcional; manter ativo aumenta segurança contra cadastros falsos)*.
-3. Em **Authentication → Rate Limits**, mantenha os limites padrão (protege contra brute-force e spam).
-
-### Passo 4 — Variáveis de Ambiente na Vercel (nunca no código!)
-Em **Vercel → seu projeto → Settings → Environment Variables**, configure:
-
-| Variável | Ambiente | Valor |
-|----------|----------|-------|
-| `SUPABASE_URL` | Production | `https://SEU-REF-PROD.supabase.co` |
-| `SUPABASE_PUBLISHABLE_KEY` | Production | `sb_publishable_...` *(chave pública — injetada via allowlist explícita em `vite.config.ts`)* |
-| `SUPABASE_SERVICE_ROLE_KEY` | Production | Chave `service_role` *(**secreta — estritamente server-only, nunca entra no bundle**)* |
-
-> **Segurança:** o [`vite.config.ts`](../vite.config.ts) usa uma *allowlist* explícita via `define` apenas para `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY` (não usa `envPrefix`), garantindo que `SUPABASE_SERVICE_ROLE_KEY` nunca vaze para o navegador. **Nunca** comite `.env.local` no GitHub (ele já está listado no `.gitignore`).
-
-### Passo 5 — Deploy & Verificação
-1. Faça push para `main` (o **GitHub Actions** [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) roda typecheck, lint, geo:verify, testes unitários/segurança/bots, build e E2E automaticamente).
-2. A Vercel publica a nova versão automaticamente.
-3. Abra `https://war.seudominio.com.br/api/health` e confirme `{ "ok": true }`.
-4. Crie sua conta pela tela de Login, jogue uma partida teste e confirme que o registro aparece em **Table Editor → `matches` / `profiles`**.
+### O que a Migration `002` entrega (LGPD & Segurança)
+- **Criptografia em repouso (`pgcrypto` + AES-256):** nomes de exibição (`display_name_enc`), fotos de perfil (`avatar_photo_enc`), vencedores (`winner_name_enc`) e nomes de participantes (`seat_name_enc`) são criptografados com chave de 256 bits via schema não exposto `private` (prefere **Supabase Vault** `fg_pii_encryption_key` quando configurado).
+- **Blind-hash SHA-256:** busca de amigos (`lookup_player_for_friend_request`) usa hashes indexados (`username_hash`, `friend_code_hash`) para impedir enumeração de usuários.
+- **RLS restrito (sem `USING (true)`):** cada usuário lê apenas o próprio perfil, amigos, convites recebidos e próprias conquistas.
+- **Códigos de amigo `FRT-XXXX`:** novos cadastros recebem `FRT-XXXX` (compatibilidade retroativa com `WAR-XXXX`).
+- **Avatares e fotos:** suporte a 8 emblemas militares + foto personalizada (JPEG/PNG/WebP ≤ 3 MB, validada por *magic bytes*, redimensionada em canvas 160×160 sem EXIF/GPS e armazenada criptografada).
+- **Moderação no banco:** `public.is_clean_name()` bloqueia nomes ofensivos e figuras extremistas/criminosas.
+- **Direitos do titular (LGPD Art. 18):**
+  - Exportar dados em JSON via `public.export_my_lgpd_data()`.
+  - Excluir conta/dados definitivamente via [`api/account-delete.ts`](../api/account-delete.ts) + `public.delete_my_account_data()`.
 
 ---
 
-## 3. Segurança aplicada
+## 3. Política de Senhas (Configurar também no painel do Supabase Auth)
 
-- **Sem SQL Injection:** todas as queries usam PostgREST/SDK parametrizado + validação estrita de `UUID` e `Zod`.
-- **Sem Code Injection / XSS:** zero `innerHTML` com dados de usuário (testado automaticamente em `tests/security/security-hardening.test.ts`) + `Content-Security-Policy` rígida em [`vercel.json`](../vercel.json).
-- **Sem vazamento na URL:** `?room=` é lido em memória e removido imediatamente da barra de endereço via `history.replaceState`.
-- **Sem painel admin público:** não existe rota `/admin`; `api/health.ts` retorna apenas `{ ok: true }`.
-- **Timeouts estritos:** todos os formulários, chamadas Supabase e funções serverless abortam em 5–10 s (`AbortController` / `withTimeout`).
-- **Headers de segurança:** HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` e CSP.
+O app exige e valida em tempo real:
+- **Mínimo de 8 caracteres**
+- **1 letra maiúscula (`A-Z`)**
+- **1 letra minúscula (`a-z`)**
+- **1 símbolo especial (`#`, `@` ou `!`)**
+
+No Supabase Dashboard → **Authentication → Providers → Email**, configure **Minimum password length = 8** e ative requisitos de maiúscula/minúscula/símbolo para espelhar a validação no servidor.
+
+---
+
+## 4. Segurança para Divulgação Pública
+
+- **HTTPS estrito + Headers:** `Strict-Transport-Security` (HSTS preload), `upgrade-insecure-requests`, `Content-Security-Policy` rígida, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin` em [`vercel.json`](../vercel.json).
+- **Anti-Bot invisível (sem CAPTCHA):** campos *honeypot* + tempo mínimo de submissão + *cooldown* nos formulários de login/cadastro + rate-limiting por IP e validação de `Origin` em [`api/_lib/security.ts`](../api/_lib/security.ts).
+- **Criptografia em trânsito ponta a ponta:** partidas online usam WebRTC (`DTLS-SRTP`) nativo entre pares, e chamadas HTTPS/WSS com Supabase e Vercel.
+- **Sem SQL Injection / XSS:** queries parametrizadas, RPCs com `search_path = ''`, validação Zod, zero `innerHTML` inseguro (verificado em `tests/security/security-hardening.test.ts`).
+- **Idiomas:** suporte completo a **Português (`pt-BR`)** e **Inglês (`en-US`)** com alternador `🇧🇷 PT / 🇺🇸 EN`.

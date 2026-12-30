@@ -20,6 +20,7 @@ import {
   getTotalReinforcements,
 } from '@/domain/rules/reinforcement';
 import { FORTIFY_MODE_LABELS, PHASE_TITLES } from '@/presentation/i18n/pt-BR';
+import { getBrandMonogram } from '@/presentation/i18n/translations';
 import { ARMY_PALETTE, CONTINENT_BORDER_COLORS } from '@/presentation/map/palette';
 import { clearChildren, el } from '@/presentation/ui/dom';
 import {
@@ -114,7 +115,7 @@ export class GameView {
   private readonly headerEl: HTMLElement;
   private readonly phaseOverlayEl: HTMLElement;
 
-  // Grow Games tactical bottom horizontal dock elements.
+  // Tactical bottom horizontal dock elements.
   private readonly helmetTile: HTMLElement;
   private readonly helmetIconWrap: HTMLElement;
   private readonly phaseTiles: Record<ActivePhaseKey, PhaseTileRefs>;
@@ -398,14 +399,14 @@ export class GameView {
       'header',
       {
         className:
-          'tex-wood-bar war-safe-x war-no-scrollbar shrink-0 z-20 flex flex-nowrap lg:flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 border-b border-[#c4a259]/45 overflow-x-auto transition-colors duration-300',
+          'tex-wood-bar war-game-header war-safe-x war-no-scrollbar shrink-0 z-20 flex flex-nowrap lg:flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 border-b border-[#c4a259]/45 overflow-x-auto transition-colors duration-300',
       },
       el(
         'div',
         { className: 'flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0' },
         el('span', {
           className: 'font-extrabold tracking-wider text-[#edd26f] text-sm sm:text-lg',
-          text: 'WAR',
+          text: getBrandMonogram(),
         }),
         this.roomBadge,
         this.spectatorBadge,
@@ -470,7 +471,7 @@ export class GameView {
 
     this.liveCombatEl = el('div', {
       className:
-        'hidden pointer-events-none absolute top-11 left-1/2 -translate-x-1/2 z-30 rounded-xl bg-[#130d0c]/95 border border-red-500/60 px-4 py-1.5 text-xs text-slate-100 shadow-2xl backdrop-blur-sm war-toast-motion-in',
+        'war-live-combat hidden pointer-events-none absolute top-11 left-1/2 -translate-x-1/2 z-30 rounded-xl bg-[#130d0c]/95 border border-red-500/60 px-4 py-1.5 text-xs text-slate-100 shadow-2xl backdrop-blur-sm war-toast-motion-in',
     });
 
     this.continentBonusCard = el('div', {
@@ -501,7 +502,7 @@ export class GameView {
     );
 
     // -----------------------------------------------------------------------
-    // Grow Games Tactical Horizontal Bottom Action Dock (compact, full-bleed)
+    // Tactical Horizontal Bottom Action Dock (compact, full-bleed)
     // -----------------------------------------------------------------------
     this.helmetIconWrap = el(
       'div',
@@ -538,7 +539,7 @@ export class GameView {
         badge
       );
       const bar = el('div', {
-        className: 'h-2 w-full skew-tactical bg-slate-600/80 transition-all duration-300',
+        className: 'war-dock-phase-bar h-2 w-full skew-tactical bg-slate-600/80 transition-all duration-300',
       });
       return { box, iconWrap, badge, bar };
     };
@@ -584,7 +585,7 @@ export class GameView {
         { className: 'flex items-baseline gap-1 leading-none' },
         this.cardsCountEl,
         el('span', {
-          className: 'text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-slate-300',
+          className: 'war-dock-cards-label text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-slate-300',
           text: 'CARTAS',
         })
       )
@@ -593,7 +594,7 @@ export class GameView {
     const makeDeployBtn = (amt: number, label: string) => {
       const btn = el('button', {
         type: 'button',
-        className: 'flex-1 px-2.5 py-1 rounded text-[11px] sm:text-xs font-bold transition',
+        className: 'war-dock-deploy-btn flex-1 px-2.5 py-1 rounded text-[11px] sm:text-xs font-bold transition',
         text: label,
         on: { click: () => this.setDeployAmount(amt) },
       });
@@ -604,7 +605,7 @@ export class GameView {
     this.undoBtn = el('button', {
       type: 'button',
       className:
-        'flex-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 text-[11px] sm:text-xs font-bold transition',
+        'war-dock-deploy-btn flex-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 text-[11px] sm:text-xs font-bold transition',
       title: 'Desfazer último reforço (Z)',
       text: '↩',
       on: { click: () => actions.onUndoReinforce() },
@@ -624,7 +625,7 @@ export class GameView {
     this.nextBtn = el('button', {
       type: 'button',
       className:
-        'btn-tactical-sheen flex-1 self-stretch px-4 sm:px-5 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-40 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg whitespace-nowrap transition-all',
+        'war-dock-next-btn btn-tactical-sheen flex-1 self-stretch px-4 sm:px-5 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-40 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg whitespace-nowrap transition-all',
       title: 'Avançar fase / encerrar turno (Espaço)',
       text: 'Avançar →',
       on: { click: () => actions.onNextPhase() },
@@ -663,7 +664,7 @@ export class GameView {
     });
     this.dockEdgeBar = el(
       'div',
-      { className: 'relative h-2 w-full bg-slate-900/95 overflow-hidden' },
+      { className: 'war-dock-edge-bar relative h-2 w-full bg-slate-900/95 overflow-hidden' },
       this.dockTimerFill
     );
 
@@ -1077,7 +1078,7 @@ export class GameView {
     const card = el(
       'div',
       {
-        className: `tex-gunmetal phase-card-motion-blur relative w-full max-w-lg rounded-2xl border-2 ${meta.border} shadow-[0_24px_80px_rgba(0,0,0,0.92)] overflow-hidden`,
+        className: `tex-gunmetal war-phase-overlay-card phase-card-motion-blur relative w-full max-w-lg rounded-2xl border-2 ${meta.border} shadow-[0_24px_80px_rgba(0,0,0,0.92)] overflow-hidden`,
       },
       el(
         'div',
@@ -1097,7 +1098,7 @@ export class GameView {
           meta.icon
         ),
         el('div', {
-          className: `text-3xl sm:text-4xl font-black tracking-[0.14em] ${meta.accent} drop-shadow`,
+          className: `war-phase-overlay-title text-3xl sm:text-4xl font-black tracking-[0.14em] ${meta.accent} drop-shadow`,
           text: meta.title,
         }),
         el('p', {
@@ -1273,12 +1274,12 @@ export class GameView {
     );
     this.combatActiveBadge.classList.toggle('hidden', !isAttackPhase);
     this.headerEl.className = isAttackPhase
-      ? 'tex-wood-bar shrink-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-red-500/70 transition-colors duration-300 shadow-[0_2px_14px_rgba(220,38,38,0.28)]'
+      ? 'tex-wood-bar war-game-header war-safe-x war-no-scrollbar shrink-0 z-20 flex flex-nowrap lg:flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 border-b border-red-500/70 overflow-x-auto transition-colors duration-300 shadow-[0_2px_14px_rgba(220,38,38,0.28)]'
       : view.phase === 'fortify'
-        ? 'tex-wood-bar shrink-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-cyan-500/60 transition-colors duration-300'
-        : 'tex-wood-bar shrink-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-[#c4a259]/45 transition-colors duration-300';
+        ? 'tex-wood-bar war-game-header war-safe-x war-no-scrollbar shrink-0 z-20 flex flex-nowrap lg:flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 border-b border-cyan-500/60 overflow-x-auto transition-colors duration-300'
+        : 'tex-wood-bar war-game-header war-safe-x war-no-scrollbar shrink-0 z-20 flex flex-nowrap lg:flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 border-b border-[#c4a259]/45 overflow-x-auto transition-colors duration-300';
 
-    // Grow Games Helmet Tile & Bottom Edge Strip tinted with active player's color
+    // Helmet Tile & Bottom Edge Strip tinted with active player's color
     this.currentDockColor = activePal.emblem;
     this.helmetTile.style.borderColor = activePal.emblem;
     this.helmetTile.style.boxShadow = `0 0 14px ${activePal.fill}44, inset 0 0 12px ${activePal.fill}28`;
@@ -1292,7 +1293,7 @@ export class GameView {
       ? `${active.name} • ${activePal.empire.toUpperCase()}${isMyTurn ? ' (VOCÊ)' : ''}`
       : '—';
 
-    // Grow Games Tactical Phase Tiles + Slanted Progress Bars
+    // Tactical Phase Tiles + Slanted Progress Bars
     const phaseOrder: readonly ActivePhaseKey[] = ['reinforce', 'attack', 'fortify'];
     const currentPhaseIdx = phaseOrder.indexOf(view.phase === 'gameOver' ? 'fortify' : view.phase);
     const totalContinentBonus = getTotalContinentReinforcements(view.reinforcements);
@@ -1349,10 +1350,10 @@ export class GameView {
       (cardCount >= MANDATORY_TRADE_HAND_SIZE || hasTradeableCardSet(viewer?.hand));
     this.cardsReadyBadge.classList.toggle('hidden', !canTradeNow);
     this.cardsBtn.className = canTradeNow
-      ? 'group relative shrink-0 w-[68px] h-14 sm:w-[84px] sm:h-[68px] rounded-md bg-gradient-to-b from-[#3c2d12] to-[#1a140a] border-2 border-[#edd26f] flex flex-col items-center justify-center gap-0.5 shadow-[0_2px_0_#7f5e24,0_8px_18px_rgba(0,0,0,0.65)] transition-all duration-200 cursor-pointer cards-ready-glow'
+      ? 'war-dock-cards group relative shrink-0 w-[68px] h-14 sm:w-[84px] sm:h-[68px] rounded-md bg-gradient-to-b from-[#3c2d12] to-[#1a140a] border-2 border-[#edd26f] flex flex-col items-center justify-center gap-0.5 shadow-[0_2px_0_#7f5e24,0_8px_18px_rgba(0,0,0,0.65)] transition-all duration-200 cursor-pointer cards-ready-glow'
       : cardCount > 0
-        ? 'group relative shrink-0 w-[68px] h-14 sm:w-[84px] sm:h-[68px] rounded-md bg-gradient-to-b from-[#253142] to-[#141a23] hover:from-[#304056] hover:to-[#19222e] border-2 border-[#c4a259]/85 hover:border-[#edd26f] flex flex-col items-center justify-center gap-0.5 shadow-[0_2px_0_#5b451f,0_6px_14px_rgba(0,0,0,0.6)] transition-all duration-200 cursor-pointer'
-        : 'group relative shrink-0 w-[68px] h-14 sm:w-[84px] sm:h-[68px] rounded-md bg-gradient-to-b from-[#232b36] to-[#12171e] hover:from-[#2d3745] hover:to-[#181f28] border-2 border-slate-400/75 hover:border-[#edd26f] flex flex-col items-center justify-center gap-0.5 shadow-[0_2px_0_#334155,0_6px_14px_rgba(0,0,0,0.55)] transition-all duration-200 cursor-pointer';
+        ? 'war-dock-cards group relative shrink-0 w-[68px] h-14 sm:w-[84px] sm:h-[68px] rounded-md bg-gradient-to-b from-[#253142] to-[#141a23] hover:from-[#304056] hover:to-[#19222e] border-2 border-[#c4a259]/85 hover:border-[#edd26f] flex flex-col items-center justify-center gap-0.5 shadow-[0_2px_0_#5b451f,0_6px_14px_rgba(0,0,0,0.6)] transition-all duration-200 cursor-pointer'
+        : 'war-dock-cards group relative shrink-0 w-[68px] h-14 sm:w-[84px] sm:h-[68px] rounded-md bg-gradient-to-b from-[#232b36] to-[#12171e] hover:from-[#2d3745] hover:to-[#181f28] border-2 border-slate-400/75 hover:border-[#edd26f] flex flex-col items-center justify-center gap-0.5 shadow-[0_2px_0_#334155,0_6px_14px_rgba(0,0,0,0.55)] transition-all duration-200 cursor-pointer';
 
     // Large high-visibility Continent Bonus popup card (must be placed FIRST before free troops unlock).
     const bonusEntries = (
@@ -1456,7 +1457,7 @@ export class GameView {
                 ? 'Encerrar Turno ✓'
                 : 'Ataque ⚔️ →';
       this.nextBtn.className =
-        'btn-tactical-sheen flex-1 self-stretch px-4 sm:px-5 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-35 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg whitespace-nowrap transition-all';
+        'war-dock-next-btn btn-tactical-sheen flex-1 self-stretch px-4 sm:px-5 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-35 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg whitespace-nowrap transition-all';
       this.nextBtn.disabled = !isMyTurn || mustTrade || totalReinf > 0;
     } else if (view.phase === 'attack') {
       this.nextBtn.textContent =
@@ -1464,21 +1465,21 @@ export class GameView {
           ? 'Encerrar Turno ✓'
           : 'Remanejar 🔄 →';
       this.nextBtn.className =
-        'btn-tactical-sheen flex-1 self-stretch px-4 sm:px-5 py-2 rounded-lg bg-gradient-to-r from-red-600 to-amber-600 hover:from-red-500 hover:to-amber-500 disabled:opacity-35 text-white font-extrabold text-xs sm:text-sm shadow-lg whitespace-nowrap transition-all';
+        'war-dock-next-btn btn-tactical-sheen flex-1 self-stretch px-4 sm:px-5 py-2 rounded-lg bg-gradient-to-r from-red-600 to-amber-600 hover:from-red-500 hover:to-amber-500 disabled:opacity-35 text-white font-extrabold text-xs sm:text-sm shadow-lg whitespace-nowrap transition-all';
       this.nextBtn.disabled = !isMyTurn || view.pendingOccupation !== null;
     } else if (view.phase === 'fortify') {
       this.nextBtn.textContent = 'Encerrar Turno ✓';
       this.nextBtn.className =
-        'btn-tactical-sheen flex-1 self-stretch px-4 sm:px-5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-35 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg whitespace-nowrap transition-all';
+        'war-dock-next-btn btn-tactical-sheen flex-1 self-stretch px-4 sm:px-5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-35 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg whitespace-nowrap transition-all';
       this.nextBtn.disabled = !isMyTurn;
     } else {
       this.nextBtn.textContent = PHASE_TITLES.gameOver;
       this.nextBtn.className =
-        'flex-1 self-stretch px-4 sm:px-5 py-2 rounded-lg bg-slate-700 text-slate-300 font-bold text-xs sm:text-sm opacity-60 whitespace-nowrap';
+        'war-dock-next-btn flex-1 self-stretch px-4 sm:px-5 py-2 rounded-lg bg-slate-700 text-slate-300 font-bold text-xs sm:text-sm opacity-60 whitespace-nowrap';
       this.nextBtn.disabled = true;
     }
 
-    // Bottom status bar (Grow Games "CPU AZUL  AGUARDE SUA VEZ" signature)
+    // Bottom status bar (active player & turn state)
     if (!isMyTurn && viewer && !viewer.alive && view.phase !== 'gameOver') {
       this.dockStatusText.textContent = viewer.surrendered
         ? 'VOCÊ SE RENDEU (OBSERVANDO)'
@@ -1504,10 +1505,10 @@ export class GameView {
 
     // Top map floating banner
     this.bannerEl.className = isAttackPhase
-      ? 'pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#240e0e]/92 border border-red-500/70 px-4 py-1 text-center text-[11px] sm:text-xs font-semibold text-red-100 shadow-lg backdrop-blur-sm transition-colors duration-300'
+      ? 'war-top-banner pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#240e0e]/92 border border-red-500/70 px-3 sm:px-4 py-1 text-center text-[11px] sm:text-xs font-semibold text-red-100 shadow-lg backdrop-blur-sm transition-colors duration-300'
       : view.phase === 'fortify'
-        ? 'pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#09202a]/92 border border-cyan-400/65 px-4 py-1 text-center text-[11px] sm:text-xs font-semibold text-cyan-100 shadow-lg backdrop-blur-sm transition-colors duration-300'
-        : 'pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#14120c]/92 border border-[#c4a259]/55 px-4 py-1 text-center text-[11px] sm:text-xs font-semibold text-amber-100 shadow-lg backdrop-blur-sm transition-colors duration-300';
+        ? 'war-top-banner pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#09202a]/92 border border-cyan-400/65 px-3 sm:px-4 py-1 text-center text-[11px] sm:text-xs font-semibold text-cyan-100 shadow-lg backdrop-blur-sm transition-colors duration-300'
+        : 'war-top-banner pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[92%] rounded-full bg-[#14120c]/92 border border-[#c4a259]/55 px-3 sm:px-4 py-1 text-center text-[11px] sm:text-xs font-semibold text-amber-100 shadow-lg backdrop-blur-sm transition-colors duration-300';
 
     if (!isMyTurn && viewer && !viewer.alive && view.phase !== 'gameOver') {
       this.bannerEl.textContent = viewer.surrendered
@@ -1671,8 +1672,8 @@ export class GameView {
     for (const [key, btn] of Object.entries(this.deployButtons)) {
       const active = Number(key) === amt;
       btn.className = active
-        ? 'flex-1 px-2.5 py-1 rounded font-extrabold text-[11px] sm:text-xs bg-[#c4a259] text-slate-950 transition'
-        : 'flex-1 px-2.5 py-1 rounded font-bold text-[11px] sm:text-xs bg-slate-800 text-slate-300 hover:bg-slate-700 transition';
+        ? 'war-dock-deploy-btn flex-1 px-2.5 py-1 rounded font-extrabold text-[11px] sm:text-xs bg-[#c4a259] text-slate-950 transition'
+        : 'war-dock-deploy-btn flex-1 px-2.5 py-1 rounded font-bold text-[11px] sm:text-xs bg-slate-800 text-slate-300 hover:bg-slate-700 transition';
     }
   }
 

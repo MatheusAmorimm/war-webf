@@ -8,10 +8,21 @@ import type {
   UnlockedAchievement,
 } from '@/application/ports/account-port';
 import type { StoragePort } from '@/application/ports/storage-port';
+import {
+  isAvatarPresetId,
+  isValidAvatarDataUrl,
+  type AvatarPresetId,
+} from '@/application/account/avatars';
 
 const GUEST_HISTORY_KEY = 'war:guest:history';
 const GUEST_ACHIEVEMENTS_KEY = 'war:guest:achievements';
+const GUEST_AVATAR_KEY = 'fg:guest:avatar';
 const MAX_LOCAL_HISTORY = 50;
+
+export interface GuestAvatarConfig {
+  readonly avatarPreset: AvatarPresetId;
+  readonly avatarPhoto: string | null;
+}
 
 function safeParseArray<T>(raw: string | null): T[] {
   if (!raw) return [];
@@ -37,6 +48,54 @@ export class LocalAccountStore {
 
   getAchievements(): UnlockedAchievement[] {
     return safeParseArray<UnlockedAchievement>(this.storage.getItem(GUEST_ACHIEVEMENTS_KEY));
+  }
+
+  getAvatar(): GuestAvatarConfig {
+    try {
+      const raw = this.storage.getItem(GUEST_AVATAR_KEY);
+      if (!raw) return { avatarPreset: 'marshal', avatarPhoto: null };
+      const parsed = JSON.parse(raw) as { avatarPreset?: unknown; avatarPhoto?: unknown };
+      const preset = isAvatarPresetId(parsed.avatarPreset) ? parsed.avatarPreset : 'marshal';
+      const photo =
+        typeof parsed.avatarPhoto === 'string' && isValidAvatarDataUrl(parsed.avatarPhoto)
+          ? parsed.avatarPhoto
+          : null;
+      return { avatarPreset: preset, avatarPhoto: photo };
+    } catch {
+      return { avatarPreset: 'marshal', avatarPhoto: null };
+    }
+  }
+
+  setAvatar(config: GuestAvatarConfig): void {
+    const safePhoto =
+      config.avatarPhoto && isValidAvatarDataUrl(config.avatarPhoto) ? config.avatarPhoto : null;
+    this.storage.setItem(
+      GUEST_AVATAR_KEY,
+      JSON.stringify({ avatarPreset: config.avatarPreset, avatarPhoto: safePhoto })
+    );
+  }
+
+  exportData(): string {
+    return JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        mode: 'guest-local',
+        avatar: {
+          preset: this.getAvatar().avatarPreset,
+          hasCustomPhoto: Boolean(this.getAvatar().avatarPhoto),
+        },
+        history: this.getHistory(),
+        achievements: this.getAchievements(),
+      },
+      null,
+      2
+    );
+  }
+
+  clearAll(): void {
+    this.storage.removeItem(GUEST_HISTORY_KEY);
+    this.storage.removeItem(GUEST_ACHIEVEMENTS_KEY);
+    this.storage.removeItem(GUEST_AVATAR_KEY);
   }
 
   recordMatch(input: MatchRecordInput): {

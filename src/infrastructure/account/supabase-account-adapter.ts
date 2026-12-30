@@ -3,6 +3,8 @@ import {
   evaluateUnlockedAchievements,
   type AchievementId,
 } from '@/application/account/achievements';
+import { isBlockedName } from '@/application/security/content-moderation';
+import { validatePassword } from '@/application/security/password-policy';
 import type {
   AccountPort,
   AccountProfile,
@@ -17,6 +19,11 @@ import type {
 import type { StoragePort } from '@/application/ports/storage-port';
 import type { ArmyColor } from '@/domain/model/rules';
 import { DEFAULT_REQUEST_TIMEOUT_MS, fetchWithTimeout, withTimeout } from '@/infrastructure/net/http-client';
+import {
+  isAvatarPresetId,
+  isValidAvatarDataUrl,
+  type AvatarPresetId,
+} from '@/application/account/avatars';
 import { LocalAccountStore } from './local-account-store';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -53,6 +60,8 @@ interface ProfileRow {
   display_name: string;
   friend_code: string;
   favorite_empire: ArmyColor;
+  avatar_preset?: string;
+  avatar_photo?: string | null;
 }
 
 interface MatchRow {
@@ -108,7 +117,9 @@ function translateAuthError(message: string): string {
   const lower = message.toLowerCase();
   if (lower.includes('invalid login credentials')) return 'E-mail ou senha incorretos.';
   if (lower.includes('already registered')) return 'Este e-mail já está cadastrado.';
-  if (lower.includes('password should be at least')) return 'A senha deve ter pelo menos 6 caracteres.';
+  if (lower.includes('password should be at least')) {
+    return 'A senha precisa ter 8+ caracteres, maiúscula, minúscula e símbolo (#, @ ou !).';
+  }
   if (lower.includes('email not confirmed')) return 'Confirme seu e-mail antes de entrar.';
   if (lower.includes('duplicate key') || lower.includes('unique')) return 'Este nome de usuário já está em uso.';
   return message;
@@ -136,6 +147,7 @@ export class SupabaseAccountAdapter implements AccountPort {
     this.anonKey = rawKey.trim();
     this.configured = Boolean(this.url && this.anonKey);
 
+    const guestAvatar = this.localStore.getAvatar();
     this.state = {
       supabaseConfigured: this.configured,
       ready: false,
@@ -144,6 +156,8 @@ export class SupabaseAccountAdapter implements AccountPort {
       achievements: this.localStore.getAchievements(),
       friends: [],
       invites: [],
+      guestAvatarPreset: guestAvatar.avatarPreset,
+      guestAvatarPhoto: guestAvatar.avatarPhoto,
     };
   }
 
@@ -245,21 +259,34 @@ export class SupabaseAccountAdapter implements AccountPort {
   }
 
   private async loadAccountData(client: SupabaseClient, user: User): Promise<ActionResult> {
-    const profileRes = await client
-      .from('profiles')
-      .select('id, username, display_name, friend_code, favorite_empire')
-      .eq('id', user.id)
-      .maybeSingle();
+    // Prefer encrypted RPC from migration 002; gracefully fall back to migration 001 table query.
+    let row: ProfileRow | null = null;
+    const rpcRes = await client.rpc('get_my_decrypted_profile');
+    if (!rpcRes.error && Array.isArray(rpcRes.data) && rpcRes.data.length > 0) {
+      row = rpcRes.data[0] as ProfileRow;
+    } else {
+      const profileRes = await client
+        .from('profiles')
+        .select('id, username, display_name, friend_code, favorite_empire')
+        .eq('id', user.id)
+        .maybeSingle();
 
-    if (profileRes.error) {
-      this.emit({ profile: null });
-      return {
-        ok: false,
-        error: `Erro ao carregar perfil no Supabase (${profileRes.error.message}). Confira se a migration 001 foi aplicada neste projeto.`,
-      };
+      if (profileRes.error) {
+        this.emit({ profile: null });
+        return {
+          ok: false,
+          error: `Erro ao carregar perfil no Supabase (${profileRes.error.message}). Confira se as migrations foram aplicadas neste projeto.`,
+        };
+      }
+      row = profileRes.data as ProfileRow | null;
     }
 
-    const row = profileRes.data as ProfileRow | null;
+    const avatarPreset: AvatarPresetId = isAvatarPresetId(row?.avatar_preset)
+      ? row.avatar_preset
+      : 'marshal';
+    const avatarPhoto =
+      row?.avatar_photo && isValidAvatarDataUrl(row.avatar_photo) ? row.avatar_photo : null;
+
     const profile: AccountProfile | null = row
       ? {
           id: row.id,
@@ -268,6 +295,8 @@ export class SupabaseAccountAdapter implements AccountPort {
           displayName: row.display_name,
           friendCode: row.friend_code,
           favoriteEmpire: row.favorite_empire,
+          avatarPreset,
+          avatarPhoto,
         }
       : null;
 
@@ -369,6 +398,7 @@ export class SupabaseAccountAdapter implements AccountPort {
         displayName: other.display_name,
         friendCode: other.friend_code,
         favoriteEmpire: other.favorite_empire,
+        avatarPreset: isAvatarPresetId(other.avatar_preset) ? other.avatar_preset : 'marshal',
         status: row.status,
         direction: incoming ? 'incoming' : 'outgoing',
       });
@@ -407,8 +437,18 @@ export class SupabaseAccountAdapter implements AccountPort {
     if (!displayName) {
       return { ok: false, error: 'Informe seu nome de comandante.' };
     }
-    if (params.password.length < 6) {
-      return { ok: false, error: 'A senha precisa ter pelo menos 6 caracteres.' };
+    if (isBlockedName(username) || isBlockedName(displayName)) {
+      return {
+        ok: false,
+        error: 'Este nome ou usuário não é permitido pelas regras de comunidade.',
+      };
+    }
+    const pwdCheck = validatePassword(params.password);
+    if (!pwdCheck.valid) {
+      return {
+        ok: false,
+        error: 'A senha precisa ter 8+ caracteres, maiúscula, minúscula e símbolo (#, @ ou !).',
+      };
     }
 
     try {
@@ -486,6 +526,8 @@ export class SupabaseAccountAdapter implements AccountPort {
   async updateProfile(params: {
     displayName: string;
     favoriteEmpire: ArmyColor;
+    avatarPreset?: AvatarPresetId;
+    avatarPhoto?: string | null;
   }): Promise<ActionResult> {
     const client = await this.ensureClient();
     const user = this.authUser;
@@ -493,34 +535,162 @@ export class SupabaseAccountAdapter implements AccountPort {
 
     const displayName = sanitizeDisplayName(params.displayName);
     if (!displayName) return { ok: false, error: 'Nome de comandante inválido.' };
+    if (isBlockedName(displayName)) {
+      return { ok: false, error: 'Este nome não é permitido pelas regras de comunidade.' };
+    }
+
+    const nextPreset: AvatarPresetId =
+      params.avatarPreset ?? this.state.profile?.avatarPreset ?? 'marshal';
+    const nextPhoto =
+      params.avatarPhoto === undefined
+        ? (this.state.profile?.avatarPhoto ?? null)
+        : params.avatarPhoto;
+
+    if (nextPhoto !== null && !isValidAvatarDataUrl(nextPhoto)) {
+      return { ok: false, error: 'Foto de perfil inválida ou muito grande.' };
+    }
 
     try {
-      const { error } = await withTimeout(
-        client
-          .from('profiles')
-          .update({
-            display_name: displayName,
-            favorite_empire: params.favoriteEmpire,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', user.id),
+      // Try encrypted RPC from migration 002 first; fall back to direct update on 001 schema.
+      const rpcRes = await withTimeout(
+        client.rpc('update_my_profile_secure', {
+          p_display_name: displayName,
+          p_favorite_empire: params.favoriteEmpire,
+          p_avatar_preset: nextPreset,
+          p_avatar_photo: nextPhoto,
+        }),
         DEFAULT_REQUEST_TIMEOUT_MS,
         TIMEOUT_MSG
       );
 
-      if (error) return { ok: false, error: translateAuthError(error.message) };
+      if (rpcRes.error) {
+        const { error } = await withTimeout(
+          client
+            .from('profiles')
+            .update({
+              display_name: displayName,
+              favorite_empire: params.favoriteEmpire,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', user.id),
+          DEFAULT_REQUEST_TIMEOUT_MS,
+          TIMEOUT_MSG
+        );
+        if (error) return { ok: false, error: translateAuthError(error.message) };
+      }
+
       if (this.state.profile) {
         this.emit({
           profile: {
             ...this.state.profile,
             displayName,
             favoriteEmpire: params.favoriteEmpire,
+            avatarPreset: nextPreset,
+            avatarPhoto: nextPhoto,
           },
         });
       }
       return { ok: true };
     } catch (err) {
       return { ok: false, error: safeErrorText(err, 'Erro ao atualizar perfil.') };
+    }
+  }
+
+  updateGuestAvatar(params: {
+    avatarPreset: AvatarPresetId;
+    avatarPhoto: string | null;
+  }): void {
+    const safePhoto =
+      params.avatarPhoto && isValidAvatarDataUrl(params.avatarPhoto) ? params.avatarPhoto : null;
+    this.localStore.setAvatar({ avatarPreset: params.avatarPreset, avatarPhoto: safePhoto });
+    this.emit({ guestAvatarPreset: params.avatarPreset, guestAvatarPhoto: safePhoto });
+  }
+
+  async exportMyData(): Promise<ActionResult<string>> {
+    const client = await this.ensureClient();
+    const user = this.authUser;
+    if (!client || !user) {
+      return { ok: true, data: this.localStore.exportData() };
+    }
+    try {
+      const rpcRes = await withTimeout(
+        client.rpc('export_my_lgpd_data'),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+      if (!rpcRes.error && rpcRes.data) {
+        return { ok: true, data: JSON.stringify(rpcRes.data, null, 2) };
+      }
+      return {
+        ok: true,
+        data: JSON.stringify(
+          {
+            exportedAt: new Date().toISOString(),
+            profile: this.state.profile,
+            history: this.state.history,
+            achievements: this.state.achievements,
+            friendsCount: this.state.friends.length,
+          },
+          null,
+          2
+        ),
+      };
+    } catch (err) {
+      return { ok: false, error: safeErrorText(err, 'Erro ao exportar dados.') };
+    }
+  }
+
+  async deleteAccount(): Promise<ActionResult> {
+    const client = await this.ensureClient();
+    const user = this.authUser;
+    if (!client || !user) {
+      this.localStore.clearAll();
+      this.emit({
+        history: [],
+        achievements: [],
+        guestAvatarPreset: 'marshal',
+        guestAvatarPhoto: null,
+      });
+      return { ok: true };
+    }
+
+    try {
+      const { data: sessionData } = await client.auth.getSession();
+      const token = sessionData.session?.access_token;
+      let deleted = false;
+
+      if (token) {
+        try {
+          const res = await fetchWithTimeout(
+            '/api/account-delete',
+            {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${token}` },
+            },
+            8_000
+          );
+          if (res.ok) deleted = true;
+        } catch {
+          // Fall through to RPC deletion below.
+        }
+      }
+
+      if (!deleted) {
+        const rpcRes = await withTimeout(
+          client.rpc('delete_my_account_data'),
+          DEFAULT_REQUEST_TIMEOUT_MS,
+          TIMEOUT_MSG
+        );
+        if (rpcRes.error) {
+          return { ok: false, error: 'Não foi possível excluir sua conta agora.' };
+        }
+      }
+
+      this.localStore.clearAll();
+      await this.signOut();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: safeErrorText(err, 'Erro ao excluir conta.') };
     }
   }
 
@@ -655,26 +825,34 @@ export class SupabaseAccountAdapter implements AccountPort {
     if (!client || !user) return { ok: false, error: 'Faça login para adicionar amigos.' };
 
     const raw = usernameOrCode.trim();
-    if (!raw) return { ok: false, error: 'Digite um @usuario ou código WAR-XXXX.' };
+    if (!raw) return { ok: false, error: 'Digite um @usuario ou código FRT-XXXX.' };
 
     const upper = raw.toUpperCase();
-    const isCode = /^WAR-[A-Z0-9]{4}$/.test(upper);
-    const query = client
-      .from('profiles')
-      .select('id, username')
-      .limit(1);
+    const isCode = /^(FRT|WAR)-[A-Z0-9]{4}$/.test(upper);
 
     try {
-      const { data, error } = await withTimeout(
-        isCode
-          ? query.eq('friend_code', upper).maybeSingle()
-          : query.eq('username', sanitizeUsername(raw)).maybeSingle(),
+      // Prefer blind-hash RPC from migration 002 so profiles cannot be enumerated.
+      let target: { id: string; username: string } | null = null;
+      const rpcRes = await withTimeout(
+        client.rpc('lookup_player_for_friend_request', { p_query: raw }),
         DEFAULT_REQUEST_TIMEOUT_MS,
         TIMEOUT_MSG
       );
+      if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+        target = (rpcRes.data[0] as { id: string; username: string } | undefined) ?? null;
+      } else {
+        const query = client.from('profiles').select('id, username').limit(1);
+        const { data, error } = await withTimeout(
+          isCode
+            ? query.eq('friend_code', upper).maybeSingle()
+            : query.eq('username', sanitizeUsername(raw)).maybeSingle(),
+          DEFAULT_REQUEST_TIMEOUT_MS,
+          TIMEOUT_MSG
+        );
+        if (error) return { ok: false, error: 'Não foi possível buscar este jogador.' };
+        target = data as { id: string; username: string } | null;
+      }
 
-      if (error) return { ok: false, error: 'Não foi possível buscar este jogador.' };
-      const target = data as { id: string; username: string } | null;
       if (!target || !isValidUuid(target.id)) return { ok: false, error: 'Jogador não encontrado.' };
       if (target.id === user.id) return { ok: false, error: 'Você não pode adicionar a si mesmo.' };
 

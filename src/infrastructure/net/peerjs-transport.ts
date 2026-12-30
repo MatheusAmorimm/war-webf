@@ -25,7 +25,7 @@ const RECOVERABLE_PEER_ERRORS = new Set([
 ]);
 
 export function buildHostPeerId(roomCode: string): string {
-  return `war-tatico-${roomCode.trim().toUpperCase()}`;
+  return `fronteira-global-${roomCode.trim().toUpperCase()}`;
 }
 
 export class PeerJsHostTransport implements AuthorityTransportPort {

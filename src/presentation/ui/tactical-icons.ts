@@ -25,7 +25,7 @@ function makeRoot(className: string, viewBox: string): SVGSVGElement {
   });
 }
 
-// Military helmet with star & chinstrap (active player tile, Grow Games style).
+// Military helmet with star & chinstrap (active player tile).
 export function createHelmetIcon(className = 'w-9 h-9'): SVGSVGElement {
   const svg = makeRoot(className, '0 0 64 64');
   // Dome with subtle brim

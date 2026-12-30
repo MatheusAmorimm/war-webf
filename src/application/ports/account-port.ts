@@ -1,5 +1,6 @@
 import type { AchievementId } from '@/application/account/achievements';
 import type { ArmyColor, VictoryMode } from '@/domain/model/rules';
+import type { AvatarPresetId } from '@/application/account/avatars';
 
 export interface AccountProfile {
   readonly id: string;
@@ -8,6 +9,8 @@ export interface AccountProfile {
   readonly displayName: string;
   readonly friendCode: string;
   readonly favoriteEmpire: ArmyColor;
+  readonly avatarPreset: AvatarPresetId;
+  readonly avatarPhoto: string | null;
 }
 
 export interface MatchParticipantRecord {
@@ -65,6 +68,7 @@ export interface FriendEntry {
   readonly displayName: string;
   readonly friendCode: string;
   readonly favoriteEmpire: ArmyColor;
+  readonly avatarPreset?: AvatarPresetId;
   readonly status: 'pending' | 'accepted' | 'declined';
   readonly direction: 'incoming' | 'outgoing';
 }
@@ -86,6 +90,8 @@ export interface AccountState {
   readonly achievements: readonly UnlockedAchievement[];
   readonly friends: readonly FriendEntry[];
   readonly invites: readonly RoomInviteEntry[];
+  readonly guestAvatarPreset: AvatarPresetId;
+  readonly guestAvatarPhoto: string | null;
 }
 
 export interface ActionResult<T = void> {
@@ -109,7 +115,15 @@ export interface AccountPort {
   updateProfile(params: {
     displayName: string;
     favoriteEmpire: ArmyColor;
+    avatarPreset?: AvatarPresetId;
+    avatarPhoto?: string | null;
   }): Promise<ActionResult>;
+  updateGuestAvatar(params: {
+    avatarPreset: AvatarPresetId;
+    avatarPhoto: string | null;
+  }): void;
+  exportMyData(): Promise<ActionResult<string>>;
+  deleteAccount(): Promise<ActionResult>;
   recordMatch(input: MatchRecordInput): Promise<ActionResult<AchievementId[]>>;
   refreshSocial(): Promise<void>;
   sendFriendRequest(usernameOrCode: string): Promise<ActionResult>;

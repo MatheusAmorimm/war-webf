@@ -22,6 +22,14 @@ import {
   OCCUPATION_MAX_LABELS,
   VICTORY_MODE_LABELS,
 } from '@/presentation/i18n/pt-BR';
+import { isBlockedName } from '@/application/security/content-moderation';
+import { toggleLocale } from '@/presentation/i18n/locale';
+import {
+  getBrandMonogram,
+  getBrandName,
+  getLanguageButtonLabel,
+  tr,
+} from '@/presentation/i18n/translations';
 import { ARMY_PALETTE } from '@/presentation/map/palette';
 import { clearChildren, el } from '@/presentation/ui/dom';
 
@@ -63,6 +71,7 @@ export interface LobbyViewActions {
   onToggleMute(): void;
   onInstallPwa?(): void;
   onBackToHub(): void;
+  onModerationWarn?(message: string): void;
 }
 
 type LobbyPanel = 'menu' | 'create' | 'join' | 'waiting' | 'local';
@@ -81,7 +90,11 @@ export class LobbyView {
   private readonly contentEl: HTMLElement;
   private readonly actions: LobbyViewActions;
   private readonly installBtn: HTMLButtonElement;
+  private readonly langBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
+  private readonly monogramEl: HTMLElement;
+  private readonly headerKickerEl: HTMLElement;
+  private readonly headerTitleEl: HTMLElement;
   private readonly friendsBtn: HTMLButtonElement;
   private readonly bellBtn: HTMLButtonElement;
   private readonly bellBadge: HTMLElement;
@@ -119,11 +132,19 @@ export class LobbyView {
         'relative z-20 flex-1 w-full max-w-6xl mx-auto px-5 sm:px-8 pb-8 pt-2 flex flex-col justify-between gap-6',
     });
 
+    this.langBtn = el('button', {
+      type: 'button',
+      className:
+        'px-2.5 py-2 rounded-lg bg-[#091522]/85 hover:bg-[#12263b] border border-[#c4a259]/45 text-xs font-bold text-slate-100 cursor-pointer transition backdrop-blur-md whitespace-nowrap',
+      text: getLanguageButtonLabel(),
+      on: { click: () => toggleLocale() },
+    });
+
     this.installBtn = el('button', {
       type: 'button',
       className:
         'px-3 py-2 rounded-lg bg-gradient-to-r from-[#edd26f] to-emerald-400 hover:brightness-110 text-slate-950 text-xs font-black cursor-pointer transition shadow-lg whitespace-nowrap',
-      text: '📲 Baixar App',
+      text: tr('📲 Baixar App', '📲 Get App'),
       on: { click: () => actions.onInstallPwa?.() },
     });
 
@@ -202,6 +223,20 @@ export class LobbyView {
       this.bellPopover.classList.add('hidden');
     });
 
+    this.monogramEl = el('div', {
+      className:
+        'w-11 h-11 rounded-xl bg-gradient-to-br from-[#edd26f] via-[#c4a259] to-[#6f501c] flex items-center justify-center text-[#140e07] font-black text-xl shadow-[0_0_24px_rgba(196,162,89,0.5)] border border-[#f8e7a0]/70',
+      text: getBrandMonogram(),
+    });
+    this.headerKickerEl = el('div', {
+      className: 'text-[10px] font-black uppercase tracking-[0.26em] text-[#edd26f]',
+      text: tr('Operações de Combate', 'Combat Operations'),
+    });
+    this.headerTitleEl = el('h1', {
+      className: 'text-xl sm:text-2xl font-black tracking-[0.12em] text-white drop-shadow',
+      text: tr('SALAS DE GUERRA', 'WAR ROOMS'),
+    });
+
     const topBar = el(
       'header',
       {
@@ -211,27 +246,13 @@ export class LobbyView {
       el(
         'div',
         { className: 'flex items-center gap-3.5' },
-        el('div', {
-          className:
-            'w-11 h-11 rounded-xl bg-gradient-to-br from-[#edd26f] via-[#c4a259] to-[#6f501c] flex items-center justify-center text-[#140e07] font-black text-2xl shadow-[0_0_24px_rgba(196,162,89,0.5)] border border-[#f8e7a0]/70',
-          text: 'W',
-        }),
-        el(
-          'div',
-          undefined,
-          el('div', {
-            className: 'text-[10px] font-black uppercase tracking-[0.26em] text-[#edd26f]',
-            text: 'Operações de Combate',
-          }),
-          el('h1', {
-            className: 'text-xl sm:text-2xl font-black tracking-[0.12em] text-white drop-shadow',
-            text: 'SALAS DE GUERRA',
-          })
-        )
+        this.monogramEl,
+        el('div', undefined, this.headerKickerEl, this.headerTitleEl)
       ),
       el(
         'div',
-        { className: 'flex flex-wrap items-center gap-2.5' },
+        { className: 'flex flex-wrap items-center gap-2' },
+        this.langBtn,
         this.installBtn,
         this.muteBtn,
         bellWrapper,
@@ -275,7 +296,16 @@ export class LobbyView {
   }
 
   setMuted(muted: boolean): void {
-    this.muteBtn.textContent = muted ? '🔇 Mudo' : '🔊 Som';
+    this.muteBtn.textContent = muted ? tr('🔇 Mudo', '🔇 Muted') : tr('🔊 Som', '🔊 Sound');
+  }
+
+  refreshLocale(): void {
+    this.langBtn.textContent = getLanguageButtonLabel();
+    this.installBtn.textContent = tr('📲 Baixar App', '📲 Get App');
+    this.monogramEl.textContent = getBrandMonogram();
+    this.headerKickerEl.textContent = tr('Operações de Combate', 'Combat Operations');
+    this.headerTitleEl.textContent = tr('SALAS DE GUERRA', 'WAR ROOMS');
+    this.render();
   }
 
   setPwaInstalled(installed: boolean): void {
@@ -432,8 +462,16 @@ export class LobbyView {
         className:
           'w-full flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300/80 border-t border-white/10 pt-3',
       },
-      el('span', { text: '8 Impérios históricos • Tabuleiro 3D Natural Earth 50m • Regras Grow' }),
-      el('span', { className: 'text-[#edd26f] font-bold', text: 'WAR Tático — Salas de Guerra' })
+      el('span', {
+        text: tr(
+          '8 Impérios históricos • Tabuleiro 3D Natural Earth 50m • Regras Clássicas',
+          '8 Historic empires • Natural Earth 50m 3D Board • Classic Rules'
+        ),
+      }),
+      el('span', {
+        className: 'text-[#edd26f] font-bold',
+        text: `${getBrandName()} — ${tr('Salas de Guerra', 'War Rooms')}`,
+      })
     );
   }
 
@@ -1004,12 +1042,23 @@ export class LobbyView {
               className: 'px-6 py-3 rounded-xl bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-50 text-slate-950 font-extrabold text-sm shadow-lg cursor-pointer transition',
               text: this.busy ? 'Criando sala...' : 'Criar Sala e Gerar Código',
               on: {
-                click: () =>
+                click: () => {
+                  const chosen = this.playerName.trim() || 'Comandante';
+                  if (isBlockedName(chosen)) {
+                    this.actions.onModerationWarn?.(
+                      tr(
+                        'Este nome não é permitido pelas regras de comunidade.',
+                        'This name violates community guidelines.'
+                      )
+                    );
+                    return;
+                  }
                   this.actions.onCreateOnline({
-                    name: this.playerName.trim() || 'Comandante',
+                    name: chosen,
                     color: this.selectedColor,
                     rules: this.draftRules,
-                  }),
+                  });
+                },
               },
             })
           )
@@ -1112,13 +1161,24 @@ export class LobbyView {
               className: 'px-6 py-3 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-extrabold text-sm shadow-lg cursor-pointer transition',
               text: this.busy ? 'Conectando...' : 'Conectar à Sala',
               on: {
-                click: () =>
+                click: () => {
+                  const chosen = this.playerName.trim() || 'Estrategista';
+                  if (isBlockedName(chosen)) {
+                    this.actions.onModerationWarn?.(
+                      tr(
+                        'Este nome não é permitido pelas regras de comunidade.',
+                        'This name violates community guidelines.'
+                      )
+                    );
+                    return;
+                  }
                   this.actions.onJoinOnline({
                     roomCode: this.roomCodeInput.trim().toUpperCase(),
-                    name: this.playerName.trim() || 'Estrategista',
+                    name: chosen,
                     color: this.selectedColor,
                     spectate: this.joinAsSpectator,
-                  }),
+                  });
+                },
               },
             })
           )
@@ -1640,14 +1700,25 @@ export class LobbyView {
             className: 'px-7 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow-lg cursor-pointer transition',
             text: 'Iniciar Partida Local',
             on: {
-              click: () =>
+              click: () => {
+                const sanitized = this.localPlayers.map((p, i) => ({
+                  ...p,
+                  name: p.name.trim() || `${tr('Jogador', 'Player')} ${i + 1}`,
+                }));
+                if (sanitized.some((p) => isBlockedName(p.name))) {
+                  this.actions.onModerationWarn?.(
+                    tr(
+                      'Um ou mais nomes não são permitidos pelas regras de comunidade.',
+                      'One or more names violate community guidelines.'
+                    )
+                  );
+                  return;
+                }
                 this.actions.onStartLocal({
-                  players: this.localPlayers.map((p, i) => ({
-                    ...p,
-                    name: p.name.trim() || `Jogador ${i + 1}`,
-                  })),
+                  players: sanitized,
                   rules: this.draftRules,
-                }),
+                });
+              },
             },
           })
         )

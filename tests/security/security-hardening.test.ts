@@ -3,6 +3,9 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '@/application/protocol/messages';
 import { parseClientEnvelope, wrapEnvelope } from '@/application/protocol/schemas';
+import { isBlockedName, moderateChatMessage } from '@/application/security/content-moderation';
+import { validatePassword } from '@/application/security/password-policy';
+import { CLASSIC_BOARD } from '@/domain/board/classic-board';
 import { RequestTimeoutError, withTimeout } from '@/infrastructure/net/http-client';
 
 function collectTsFiles(dir: string): string[] {
@@ -92,6 +95,73 @@ describe('Security hardening (SQLi, XSS, code injection, timeouts)', () => {
   it('does not expose any public /admin route in src/ or api/', () => {
     const apiFiles = readdirSync(path.resolve(process.cwd(), 'api'));
     expect(apiFiles.some((f) => f.toLowerCase().includes('admin'))).toBe(false);
+  });
+
+  it('enforces strong password complexity (8+, uppercase, lowercase, # @ !)', () => {
+    expect(validatePassword('Abcdef1!').valid).toBe(true);
+    expect(validatePassword('Strong@9').valid).toBe(true);
+    expect(validatePassword('Fronteira#').valid).toBe(true);
+
+    expect(validatePassword('Ab1!').valid).toBe(false); // too short
+    expect(validatePassword('abcdefg!').valid).toBe(false); // missing upper
+    expect(validatePassword('ABCDEFG!').valid).toBe(false); // missing lower
+    expect(validatePassword('Abcdefgh$').valid).toBe(false); // invalid special (must be # @ !)
+    expect(validatePassword('Abcdef12').valid).toBe(false); // missing special
+  });
+
+  it('blocks hate figures, profanity, and leetspeak while allowing all territory names', () => {
+    const blocked = [
+      'Hitler',
+      'h1tl3r',
+      'H.i.t.l.e.r',
+      'Hiiiitler',
+      'Mussolini',
+      'Epstein',
+      '3pst31n',
+      'Goebbels',
+      'nazi',
+      'porra',
+      'fuck',
+      'caralho',
+    ];
+    for (const sample of blocked) {
+      expect(isBlockedName(sample), `expected blocked: ${sample}`).toBe(true);
+      expect(moderateChatMessage(`msg ${sample}`).allowed, `expected chat blocked: ${sample}`).toBe(false);
+    }
+
+    const allowed = [
+      'Comandante',
+      'Napoleao',
+      'Alexandre',
+      'General Ana',
+      'Classico',
+      'Passagem',
+      ...CLASSIC_BOARD.territories.map((t) => t.name),
+    ];
+    for (const sample of allowed) {
+      expect(isBlockedName(sample), `expected allowed: ${sample}`).toBe(false);
+    }
+    expect(moderateChatMessage('Boa partida, amigos!').allowed).toBe(true);
+  });
+
+  it('contains no trademarked WAR Tático or Grow brand strings in user-facing files', () => {
+    const filesToCheck = [
+      path.resolve(process.cwd(), 'index.html'),
+      path.resolve(process.cwd(), 'public/manifest.webmanifest'),
+      path.resolve(process.cwd(), 'supabase/templates/confirm-signup.html'),
+      path.resolve(process.cwd(), 'supabase/templates/magic-link.html'),
+      path.resolve(process.cwd(), 'supabase/templates/reset-password.html'),
+      ...collectTsFiles(path.resolve(process.cwd(), 'src/presentation')),
+    ];
+    const forbidden = /\b(Grow Games|Regras Grow|WAR Tático|WAR TÁTICO)\b/;
+    const hits: string[] = [];
+    for (const file of filesToCheck) {
+      const content = readFileSync(file, 'utf8');
+      if (forbidden.test(content)) {
+        hits.push(path.relative(process.cwd(), file));
+      }
+    }
+    expect(hits).toEqual([]);
   });
 });
 

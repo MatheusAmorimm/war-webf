@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('WAR Tático E2E flows (Auth → Hub → Lobby → Game)', () => {
-  test('boots on Login screen, enters Hub as guest, defends XSS, and plays match cleanly', async ({
+test.describe('Fronteira Global E2E flows (Auth → Hub → Lobby → Game)', () => {
+  test('boots on Login screen, switches PT/EN, enters Hub as guest, picks avatar, blocks offensive name, defends XSS, and plays match cleanly', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
@@ -14,7 +14,13 @@ test.describe('WAR Tático E2E flows (Auth → Hub → Lobby → Game)', () => {
     });
 
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'WAR TÁTICO' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'FRONTEIRA GLOBAL' })).toBeVisible();
+
+    // Language switcher: PT -> EN -> PT
+    await page.getByRole('button', { name: /🇧🇷 PT/i }).click();
+    await expect(page.getByRole('heading', { name: 'GLOBAL FRONTIER' })).toBeVisible();
+    await page.getByRole('button', { name: /🇺🇸 EN/i }).click();
+    await expect(page.getByRole('heading', { name: 'FRONTEIRA GLOBAL' })).toBeVisible();
 
     // Enter Hub as Guest (works with or without Supabase configured).
     const guestBtn = page.getByRole('button', { name: /Convidado/i });
@@ -28,6 +34,12 @@ test.describe('WAR Tático E2E flows (Auth → Hub → Lobby → Game)', () => {
     await expect(page.getByRole('button', { name: /Ver Conquistas/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /Amigos/i })).toBeVisible();
 
+    // Open Account/Profile Dossier and verify Avatar picker works for guests.
+    await page.getByRole('button', { name: /Convidado/i }).first().click();
+    await expect(page.getByText('Avatar & Foto de Perfil')).toBeVisible();
+    await page.getByRole('button', { name: 'Almirante' }).click();
+    await page.getByRole('button', { name: '← Fechar' }).click();
+
     // Navigate Hub -> Lobby -> Local vs IA.
     await page.getByRole('button', { name: /Jogar/i }).first().click();
     await expect(page.getByRole('heading', { name: 'SALAS DE GUERRA' })).toBeVisible();
@@ -35,8 +47,13 @@ test.describe('WAR Tático E2E flows (Auth → Hub → Lobby → Game)', () => {
     await expect(page.getByText('Remanejamento (RN-40)')).toBeVisible();
     await expect(page.getByText('Tempo por turno (RN-71)')).toBeVisible();
 
+    // Offensive/extremist name must be blocked before match starts.
+    const nameInput = page.locator('input[type="text"]:visible').first();
+    await nameInput.fill('Hitler');
+    await page.getByRole('button', { name: 'Iniciar Partida Local' }).click();
+    await expect(page.getByText(/não são permitidos/i)).toBeVisible();
+
     // Inject XSS attempt into player name input (maxLength 16 safely truncates, textContent prevents execution).
-    const nameInput = page.locator('input[type="text"]').first();
     await nameInput.fill('<script>alert(1)</script>');
 
     // Start local game with 1 human + 2 bots.
@@ -48,7 +65,7 @@ test.describe('WAR Tático E2E flows (Auth → Hub → Lobby → Game)', () => {
     await page.getByRole('button', { name: 'Começar Guerra!' }).click();
     await expect(page.getByRole('heading', { name: 'SUA MISSÃO DE GUERRA' })).toBeHidden();
 
-    // War room header & Grow Games bottom dock controls become visible.
+    // Header & bottom dock controls become visible.
     await expect(page.getByRole('button', { name: /Objetivo/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /Cartas/i })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sair' })).toBeVisible();
@@ -109,7 +126,7 @@ test.describe('WAR Tático E2E flows (Auth → Hub → Lobby → Game)', () => {
     await expect(page.getByText(/Entrar como espectador/i)).toBeVisible();
   });
 
-  test('shows landscape rotation prompt on mobile portrait and adapts HUD drawer on landscape phone', async ({
+  test('shows landscape rotation prompt on mobile portrait and keeps landscape HUD compact', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
@@ -134,6 +151,12 @@ test.describe('WAR Tático E2E flows (Auth → Hub → Lobby → Game)', () => {
 
     await expect(page.getByRole('heading', { name: 'SUA MISSÃO DE GUERRA' })).toBeVisible();
     await page.getByRole('button', { name: 'Começar Guerra!' }).click();
+
+    // Verify ultra-compact header & bottom dock heights on mobile landscape.
+    const headerBox = await page.locator('.war-game-header').boundingBox();
+    const dockBox = await page.locator('.war-bottom-dock').boundingBox();
+    expect(headerBox?.height ?? 999).toBeLessThanOrEqual(46);
+    expect(dockBox?.height ?? 999).toBeLessThanOrEqual(68);
 
     // Mobile drawer toggle should be visible and open/close the players/chat sidebar.
     const drawerBtn = page.getByRole('button', { name: 'Jogadores e Chat' });

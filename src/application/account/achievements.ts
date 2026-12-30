@@ -35,7 +35,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = Object.freeze([
   {
     id: 'first_victory',
     title: 'Primeira Vitória',
-    description: 'Vença sua primeira partida de WAR Tático.',
+    description: 'Vença sua primeira partida de Fronteira Global.',
     icon: '🏆',
     rarity: 'common',
   },

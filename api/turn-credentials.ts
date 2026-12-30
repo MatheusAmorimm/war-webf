@@ -1,25 +1,29 @@
+import { assertSafeOrigin, checkRateLimit, secureJsonResponse } from './_lib/security';
+
 const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
 ];
 
 // Vercel Serverless Function (Web Fetch API) returning ephemeral TURN credentials when configured.
-export async function GET(): Promise<Response> {
+export async function GET(request: Request): Promise<Response> {
+  if (!assertSafeOrigin(request)) {
+    return secureJsonResponse({ iceServers: DEFAULT_STUN_SERVERS, turnEnabled: false }, 403);
+  }
+  if (!checkRateLimit(request, 'turn', 30, 60_000)) {
+    return secureJsonResponse({ iceServers: DEFAULT_STUN_SERVERS, turnEnabled: false }, 429);
+  }
+
   const providerUrl = process.env['TURN_PROVIDER_URL'];
   const apiKey = process.env['TURN_API_KEY'];
 
-  const headers = {
-    'Content-Type': 'application/json',
-    'Cache-Control': 'no-store',
-  };
-
   if (!providerUrl || !apiKey) {
-    return new Response(
-      JSON.stringify({
+    return secureJsonResponse(
+      {
         iceServers: DEFAULT_STUN_SERVERS,
         turnEnabled: false,
-      }),
-      { status: 200, headers }
+      },
+      200
     );
   }
 
@@ -35,12 +39,12 @@ export async function GET(): Promise<Response> {
     });
 
     if (!upstream.ok) {
-      return new Response(
-        JSON.stringify({
+      return secureJsonResponse(
+        {
           iceServers: DEFAULT_STUN_SERVERS,
           turnEnabled: false,
-        }),
-        { status: 200, headers }
+        },
+        200
       );
     }
 
@@ -49,20 +53,20 @@ export async function GET(): Promise<Response> {
       ? [...DEFAULT_STUN_SERVERS, ...data.iceServers]
       : DEFAULT_STUN_SERVERS;
 
-    return new Response(
-      JSON.stringify({
+    return secureJsonResponse(
+      {
         iceServers: servers,
         turnEnabled: servers.length > DEFAULT_STUN_SERVERS.length,
-      }),
-      { status: 200, headers }
+      },
+      200
     );
   } catch {
-    return new Response(
-      JSON.stringify({
+    return secureJsonResponse(
+      {
         iceServers: DEFAULT_STUN_SERVERS,
         turnEnabled: false,
-      }),
-      { status: 200, headers }
+      },
+      200
     );
   }
 }

@@ -4,8 +4,8 @@ import { formatTransportError } from '@/presentation/i18n/pt-BR';
 
 describe('PeerJS transport helpers & error localization', () => {
   it('normalizes room codes consistently when building host peer IDs', () => {
-    expect(buildHostPeerId('ab12cd')).toBe('war-tatico-AB12CD');
-    expect(buildHostPeerId('  x7y9z0  ')).toBe('war-tatico-X7Y9Z0');
+    expect(buildHostPeerId('ab12cd')).toBe('fronteira-global-AB12CD');
+    expect(buildHostPeerId('  x7y9z0  ')).toBe('fronteira-global-X7Y9Z0');
   });
 
   it('translates PeerJS transport errors into clear pt-BR messages', () => {

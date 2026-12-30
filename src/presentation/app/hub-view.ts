@@ -2,6 +2,15 @@ import { ACHIEVEMENT_CATALOG } from '@/application/account/achievements';
 import type { AccountState } from '@/application/ports/account-port';
 import type { ArmyColor } from '@/domain/model/rules';
 import type { AccountModalTab } from '@/presentation/components/account-modal';
+import { toggleLocale } from '@/presentation/i18n/locale';
+import {
+  getBrandMonogram,
+  getBrandName,
+  getBrandUpper,
+  getLanguageButtonLabel,
+  tr,
+} from '@/presentation/i18n/translations';
+import { createAvatarElement } from '@/presentation/ui/avatars';
 import { clearChildren, copyToClipboard, el } from '@/presentation/ui/dom';
 
 export interface SavedGuestRoom {
@@ -32,6 +41,11 @@ export class HubView {
   private readonly contentEl: HTMLElement;
   private readonly accountNameEl: HTMLElement;
   private readonly accountSubEl: HTMLElement;
+  private readonly accountAvatarSlot: HTMLElement;
+  private readonly monogramEl: HTMLElement;
+  private readonly headerKickerEl: HTMLElement;
+  private readonly headerTitleEl: HTMLElement;
+  private readonly langBtn: HTMLButtonElement;
   private readonly installBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly bellBtn: HTMLButtonElement;
@@ -48,19 +62,32 @@ export class HubView {
     this.actions = actions;
 
     this.accountNameEl = el('div', {
-      className: 'text-xs sm:text-sm font-extrabold text-white truncate max-w-[160px]',
-      text: 'Convidado',
+      className: 'text-xs sm:text-sm font-extrabold text-white truncate max-w-[140px]',
+      text: tr('Convidado', 'Guest'),
     });
     this.accountSubEl = el('div', {
-      className: 'text-[10px] text-amber-200/80 truncate max-w-[160px]',
-      text: 'Progresso local',
+      className: 'text-[10px] text-amber-200/80 truncate max-w-[140px]',
+      text: tr('Progresso local', 'Local progress'),
+    });
+    this.accountAvatarSlot = el(
+      'div',
+      { className: 'shrink-0' },
+      createAvatarElement('marshal', null, 'w-8 h-8')
+    );
+
+    this.langBtn = el('button', {
+      type: 'button',
+      className:
+        'px-2.5 py-2 rounded-lg bg-[#091522]/85 hover:bg-[#12263b] border border-[#c4a259]/45 text-xs font-bold text-slate-100 cursor-pointer transition backdrop-blur-md whitespace-nowrap',
+      text: getLanguageButtonLabel(),
+      on: { click: () => toggleLocale() },
     });
 
     this.installBtn = el('button', {
       type: 'button',
       className:
         'px-3 py-2 rounded-lg bg-gradient-to-r from-[#edd26f] to-emerald-400 hover:brightness-110 text-slate-950 text-xs font-black cursor-pointer transition shadow-lg whitespace-nowrap',
-      text: '📲 Baixar App',
+      text: tr('📲 Baixar App', '📲 Get App'),
       on: { click: () => actions.onInstallPwa?.() },
     });
 
@@ -139,6 +166,20 @@ export class HubView {
       this.bellPopover.classList.add('hidden');
     });
 
+    this.monogramEl = el('div', {
+      className:
+        'w-11 h-11 rounded-xl bg-gradient-to-br from-[#edd26f] via-[#c4a259] to-[#6f501c] flex items-center justify-center text-[#140e07] font-black text-xl shadow-[0_0_24px_rgba(196,162,89,0.5)] border border-[#f8e7a0]/70',
+      text: getBrandMonogram(),
+    });
+    this.headerKickerEl = el('div', {
+      className: 'text-[10px] font-black uppercase tracking-[0.26em] text-[#edd26f]',
+      text: tr('Estratégia Global 3D', 'Global 3D Strategy'),
+    });
+    this.headerTitleEl = el('h1', {
+      className: 'text-xl sm:text-2xl font-black tracking-[0.12em] text-white drop-shadow',
+      text: tr('HUB DE COMANDO', 'COMMAND HUB'),
+    });
+
     const topBar = el(
       'header',
       {
@@ -148,27 +189,13 @@ export class HubView {
       el(
         'div',
         { className: 'flex items-center gap-3.5' },
-        el('div', {
-          className:
-            'w-11 h-11 rounded-xl bg-gradient-to-br from-[#edd26f] via-[#c4a259] to-[#6f501c] flex items-center justify-center text-[#140e07] font-black text-2xl shadow-[0_0_24px_rgba(196,162,89,0.5)] border border-[#f8e7a0]/70',
-          text: 'W',
-        }),
-        el(
-          'div',
-          undefined,
-          el('div', {
-            className: 'text-[10px] font-black uppercase tracking-[0.26em] text-[#edd26f]',
-            text: 'Estratégia Global 3D',
-          }),
-          el('h1', {
-            className: 'text-xl sm:text-2xl font-black tracking-[0.12em] text-white drop-shadow',
-            text: 'HUB DE COMANDO',
-          })
-        )
+        this.monogramEl,
+        el('div', undefined, this.headerKickerEl, this.headerTitleEl)
       ),
       el(
         'div',
-        { className: 'flex flex-wrap items-center gap-2.5' },
+        { className: 'flex flex-wrap items-center gap-2' },
+        this.langBtn,
         this.installBtn,
         this.muteBtn,
         bellWrapper,
@@ -181,7 +208,7 @@ export class HubView {
             on: { click: () => actions.onSwitchAccount() },
           },
           el('div', undefined, this.accountNameEl, this.accountSubEl),
-          el('span', { className: 'text-xs font-bold text-[#edd26f]', text: 'Conta' })
+          this.accountAvatarSlot
         )
       )
     );
@@ -218,7 +245,17 @@ export class HubView {
   }
 
   setMuted(muted: boolean): void {
-    this.muteBtn.textContent = muted ? '🔇 Mudo' : '🔊 Som';
+    this.muteBtn.textContent = muted ? tr('🔇 Mudo', '🔇 Muted') : tr('🔊 Som', '🔊 Sound');
+  }
+
+  refreshLocale(): void {
+    this.langBtn.textContent = getLanguageButtonLabel();
+    this.installBtn.textContent = tr('📲 Baixar App', '📲 Get App');
+    this.monogramEl.textContent = getBrandMonogram();
+    this.headerKickerEl.textContent = tr('Estratégia Global 3D', 'Global 3D Strategy');
+    this.headerTitleEl.textContent = tr('HUB DE COMANDO', 'COMMAND HUB');
+    this.renderNotifications();
+    this.render();
   }
 
   setPwaInstalled(installed: boolean): void {
@@ -227,12 +264,19 @@ export class HubView {
 
   setAccountState(state: AccountState): void {
     this.accountState = state;
+    clearChildren(this.accountAvatarSlot);
     if (state.profile) {
       this.accountNameEl.textContent = state.profile.displayName;
       this.accountSubEl.textContent = `@${state.profile.username} • ${state.profile.friendCode}`;
+      this.accountAvatarSlot.append(
+        createAvatarElement(state.profile.avatarPreset, state.profile.avatarPhoto, 'w-8 h-8')
+      );
     } else {
-      this.accountNameEl.textContent = 'Convidado';
-      this.accountSubEl.textContent = 'Progresso local';
+      this.accountNameEl.textContent = tr('Convidado', 'Guest');
+      this.accountSubEl.textContent = tr('Progresso local', 'Local progress');
+      this.accountAvatarSlot.append(
+        createAvatarElement(state.guestAvatarPreset, state.guestAvatarPhoto, 'w-8 h-8')
+      );
     }
     this.renderNotifications();
     this.render();
@@ -520,22 +564,28 @@ export class HubView {
         el('div', {
           className:
             'inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#091522]/85 border border-[#c4a259]/45 text-[10px] font-black uppercase tracking-[0.22em] text-[#edd26f]',
-          text: '● Operações Ativas',
+          text: tr('● Operações Ativas', '● Active Operations'),
         }),
         el('h2', {
           className:
             'war-hero-title text-3xl sm:text-5xl font-black tracking-wider text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.85)]',
-          text: 'WAR TÁTICO',
+          text: getBrandUpper(),
         }),
         el('p', {
           className: 'text-xs sm:text-sm text-slate-200/90 max-w-md leading-relaxed drop-shadow',
-          text: 'Comande impérios históricos em um tabuleiro 3D com mapa real, partidas online e conquistas globais.',
+          text: tr(
+            'Comande impérios históricos em um tabuleiro 3D com mapa real, partidas online e conquistas globais.',
+            'Command historic empires on a real-world 3D board with online multiplayer and global achievements.'
+          ),
         })
       ),
       menuItem(
         '⚔️',
-        'Jogar',
-        'Crie sala online, entre com código ou enfrente a IA.',
+        tr('Jogar', 'Play'),
+        tr(
+          'Crie sala online, entre com código ou enfrente a IA.',
+          'Create an online room, join by code, or battle AI.'
+        ),
         'border-[#edd26f]/85 hover:border-[#fff0a8]',
         null,
         () => this.actions.onPlay(),
@@ -543,21 +593,27 @@ export class HubView {
       ),
       menuItem(
         '👤',
-        'Ver Perfil',
-        'Histórico de partidas, taxa de vitória e império favorito.',
+        tr('Ver Perfil', 'View Profile'),
+        tr(
+          'Avatar, foto, histórico de partidas e taxa de vitória.',
+          'Avatar, photo, match history, and win rate.'
+        ),
         'border-sky-500/45 hover:border-sky-300',
         el(
           'div',
           { className: 'flex flex-wrap items-center gap-2 pt-1 text-[10px] font-mono text-sky-200' },
-          el('span', { className: 'px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700', text: `${totalMatches} partidas` }),
-          el('span', { className: 'px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700', text: `${totalWins} vitórias (${winRate}%)` })
+          el('span', { className: 'px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700', text: `${totalMatches} ${tr('partidas', 'matches')}` }),
+          el('span', { className: 'px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700', text: `${totalWins} ${tr('vitórias', 'wins')} (${winRate}%)` })
         ),
         () => this.actions.onOpenAccountTab('history')
       ),
       menuItem(
         '🏆',
-        'Ver Conquistas',
-        'Medalhas raras, épicas e lendárias em batalha.',
+        tr('Ver Conquistas', 'Achievements'),
+        tr(
+          'Medalhas raras, épicas e lendárias em batalha.',
+          'Rare, epic, and legendary campaign medals.'
+        ),
         'border-amber-500/45 hover:border-amber-300',
         el(
           'div',
@@ -565,7 +621,7 @@ export class HubView {
           el(
             'div',
             { className: 'flex justify-between text-[10px] font-bold text-amber-200' },
-            el('span', { text: `${unlockedCount}/${achTotal} medalhas` }),
+            el('span', { text: `${unlockedCount}/${achTotal} ${tr('medalhas', 'medals')}` }),
             el('span', { text: `${achPct}%` })
           ),
           el(
@@ -581,19 +637,25 @@ export class HubView {
       ),
       menuItem(
         '👥',
-        'Amigos',
+        tr('Amigos', 'Friends'),
         state?.profile
-          ? 'Adicione amigos pelo código e envie convites de sala.'
-          : 'Entre em uma conta para adicionar amigos online.',
+          ? tr(
+              'Adicione amigos pelo código e envie convites de sala.',
+              'Add friends by code and send room invites.'
+            )
+          : tr(
+              'Entre em uma conta para adicionar amigos online.',
+              'Sign in to add friends online.'
+            ),
         'border-emerald-500/45 hover:border-emerald-300',
         el(
           'div',
           { className: 'flex flex-wrap items-center gap-2 pt-1 text-[10px] font-mono text-emerald-200' },
-          el('span', { className: 'px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700', text: `${acceptedFriends} amigo(s)` }),
+          el('span', { className: 'px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700', text: `${acceptedFriends} ${tr('amigo(s)', 'friend(s)')}` }),
           pendingFriends > 0
             ? el('span', {
                 className: 'px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-200 font-bold',
-                text: `${pendingFriends} pendente(s)`,
+                text: `${pendingFriends} ${tr('pendente(s)', 'pending')}`,
               })
             : null
         ),
@@ -612,7 +674,7 @@ export class HubView {
         },
         el('div', {
           className: 'text-[10px] font-black uppercase tracking-[0.2em] text-[#edd26f] border-b border-slate-700/80 pb-2',
-          text: 'Quadro de Serviço',
+          text: tr('Quadro de Serviço', 'Service Record'),
         }),
         el(
           'div',
@@ -621,13 +683,13 @@ export class HubView {
             'div',
             { className: 'rounded-lg bg-[#0a1b2d]/90 border border-slate-700/70 p-2.5' },
             el('div', { className: 'text-2xl font-black text-white font-mono', text: String(totalMatches) }),
-            el('div', { className: 'text-[10px] uppercase tracking-wider text-slate-400', text: 'Partidas' })
+            el('div', { className: 'text-[10px] uppercase tracking-wider text-slate-400', text: tr('Partidas', 'Matches') })
           ),
           el(
             'div',
             { className: 'rounded-lg bg-[#0a1b2d]/90 border border-slate-700/70 p-2.5' },
             el('div', { className: 'text-2xl font-black text-[#edd26f] font-mono', text: `${winRate}%` }),
-            el('div', { className: 'text-[10px] uppercase tracking-wider text-slate-400', text: 'Vitórias' })
+            el('div', { className: 'text-[10px] uppercase tracking-wider text-slate-400', text: tr('Vitórias', 'Wins') })
           )
         ),
         state?.profile
@@ -642,17 +704,23 @@ export class HubView {
                     const code = state.profile?.friendCode;
                     if (!code) return;
                     void copyToClipboard(code).then((ok) =>
-                      this.actions.onToast(ok ? `Código ${code} copiado!` : code, 'success')
+                      this.actions.onToast(
+                        ok ? tr(`Código ${code} copiado!`, `Code ${code} copied!`) : code,
+                        'success'
+                      )
                     );
                   },
                 },
               },
-              el('span', { className: 'text-slate-300', text: 'Seu código:' }),
+              el('span', { className: 'text-slate-300', text: tr('Seu código:', 'Your code:') }),
               el('span', { className: 'font-mono font-extrabold text-[#edd26f]', text: `${state.profile.friendCode} 📋` })
             )
           : el('div', {
               className: 'text-[11px] text-slate-300 text-center',
-              text: 'Entre com sua conta para salvar histórico na nuvem.',
+              text: tr(
+                'Entre com sua conta para salvar histórico na nuvem.',
+                'Sign in to sync your history to the cloud.'
+              ),
             })
       )
     );
@@ -663,8 +731,16 @@ export class HubView {
         className:
           'w-full flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300/80 border-t border-white/10 pt-3',
       },
-      el('span', { text: '8 Impérios históricos • Tabuleiro 3D Natural Earth 50m • Regras Grow' }),
-      el('span', { className: 'text-[#edd26f] font-bold', text: 'WAR Tático — Edição Online' })
+      el('span', {
+        text: tr(
+          '8 Impérios históricos • Tabuleiro 3D Natural Earth 50m • Regras Clássicas',
+          '8 Historic empires • Natural Earth 50m 3D Board • Classic Rules'
+        ),
+      }),
+      el('span', {
+        className: 'text-[#edd26f] font-bold',
+        text: `${getBrandName()} — ${tr('Edição Online', 'Online Edition')}`,
+      })
     );
 
     this.contentEl.append(

@@ -24,6 +24,8 @@ import { isAttackBlockedByRound, isFortifyBlockedByRound } from '@/domain/rules/
 import { AccountModal } from '@/presentation/components/account-modal';
 import { ModalManager } from '@/presentation/components/modals';
 import { OrientationOverlay } from '@/presentation/components/orientation-overlay';
+import { subscribeLocale } from '@/presentation/i18n/locale';
+import { getBrandName, tr } from '@/presentation/i18n/translations';
 import { VIOLATION_LABELS, formatEventLog, formatTransportError } from '@/presentation/i18n/pt-BR';
 import { buildGameMapViewModel } from '@/presentation/store/map-view-builder';
 import { accumulateMatchStats, createEmptyMatchStats } from '@/presentation/store/match-stats';
@@ -73,7 +75,7 @@ export interface AppRuntimeDeps {
   }) => ActiveRoomHandle;
 }
 
-const DEFAULT_TITLE = 'WAR Tático — Multiplayer Online';
+const DEFAULT_TITLE = 'Fronteira Global — Estratégia Online 3D';
 const COLORBLIND_PREF_KEY = 'war:pref:colorblind';
 const GRAPHICS_QUALITY_PREF_KEY = 'war:pref:graphicsQuality';
 const LEGACY_ECO_MODE_PREF_KEY = 'war:pref:ecoMode';
@@ -274,19 +276,30 @@ export class AppController {
         this.syncSavedRoomBanners();
         this.setScreen('hub');
       },
+      onModerationWarn: (message) => this.modals.showToast(message, 'error'),
     });
 
     this.accountModal = new AccountModal(root, deps.account, {
       onToast: (msg, kind) => this.modals.showToast(msg, kind),
       onJoinInvite: (roomCode, inviteId) => this.handleAcceptInvite(roomCode, inviteId),
+      onSignedOut: () => this.handleSignedOut(),
       getActiveRoomCode: () => this.room?.roomCode ?? null,
     });
+    let wasSignedIn = Boolean(deps.account.getState().profile);
     deps.account.subscribe((acct) => {
       const pendingFriends = acct.friends.filter(
         (f) => f.status === 'pending' && f.direction === 'incoming'
       ).length;
       this.lobbyView.setAccountState(acct, pendingFriends + acct.invites.length);
       this.hubView.setAccountState(acct);
+
+      // Immediate redirect to Login if user signs out or session expires (no reload required).
+      if (wasSignedIn && !acct.profile && acct.ready && this.screen !== 'auth') {
+        wasSignedIn = false;
+        this.handleSignedOut();
+        return;
+      }
+      wasSignedIn = Boolean(acct.profile);
 
       if (
         this.activeInvitePopupId !== null &&
@@ -399,7 +412,13 @@ export class AppController {
         this.lobbyView.setPwaInstalled(pwaState.installed);
         this.orientationOverlay.setPwaInstalled(pwaState.installed);
         if (!wasInstalled && pwaState.installed) {
-          this.modals.showToast('📲 WAR Tático instalado com sucesso!', 'success');
+          this.modals.showToast(
+            tr(
+              `📲 ${getBrandName()} instalado com sucesso!`,
+              `📲 ${getBrandName()} installed successfully!`
+            ),
+            'success'
+          );
         }
         wasInstalled = pwaState.installed;
       });
@@ -411,6 +430,15 @@ export class AppController {
       this.gameView.element
     );
     this.setScreen('auth');
+
+    subscribeLocale(() => {
+      this.authView.refreshLocale();
+      this.hubView.refreshLocale();
+      this.lobbyView.refreshLocale();
+      this.accountModal.refreshLocale();
+      this.orientationOverlay.refreshLocale();
+      this.refreshGameUI();
+    });
 
     window.addEventListener('focus', () => this.clearTitleAlert());
     window.addEventListener('keydown', (e) => this.handleKeydown(e));
@@ -615,7 +643,7 @@ export class AppController {
       'div',
       {
         className:
-          'fixed top-5 right-5 z-[100] w-80 max-w-[calc(100vw-2rem)] rounded-2xl border-2 border-sky-400 bg-[#081626]/98 p-4 shadow-[0_18px_50px_rgba(0,0,0,0.85)] backdrop-blur-md space-y-3 modal-motion-in',
+          'war-invite-popup fixed top-5 right-5 z-[100] w-80 max-w-[calc(100vw-2rem)] rounded-2xl border-2 border-sky-400 bg-[#081626]/98 p-4 shadow-[0_18px_50px_rgba(0,0,0,0.85)] backdrop-blur-md space-y-3 modal-motion-in',
       },
       el(
         'div',
@@ -769,7 +797,10 @@ export class AppController {
         { className: 'flex-1 min-w-0' },
         el('div', {
           className: 'text-xs font-extrabold text-[#edd26f]',
-          text: '🆕 Nova versão do WAR Tático pronta',
+          text: tr(
+            `🆕 Nova versão do ${getBrandName()} pronta`,
+            `🆕 New version of ${getBrandName()} ready`
+          ),
         }),
         el('div', {
           className: 'text-[11px] text-slate-300',
@@ -1661,12 +1692,34 @@ export class AppController {
     this.deps.updateGuard?.notifyLockStateChanged();
   }
 
+  private handleSignedOut(): void {
+    this.accountModal.close();
+    this.modals.closeIfOpen();
+    this.dismissInvitePopup();
+    this.gameView.closePopovers();
+    this.detachRoom();
+    this.hideReconnectBanner();
+    this.mapRenderer?.dispose();
+    this.mapRenderer = null;
+    this.mapMounted = false;
+    this.gameView.mapContainer.replaceChildren();
+    this.inGameScreen = false;
+    this.hasShownInitialObjective = false;
+    this.lastPhaseSeen = null;
+    this.selectedTerritoryId = null;
+    this.focusedContinentId = null;
+    this.setScreen('auth');
+    this.deps.updateGuard?.notifyLockStateChanged();
+  }
+
   private triggerTitleAlert(): void {
     if (!document.hidden || this.titleAlertTimer !== null) return;
     let flag = false;
     this.titleAlertTimer = window.setInterval(() => {
       flag = !flag;
-      document.title = flag ? '⚔️ Sua vez! — WAR Tático' : DEFAULT_TITLE;
+      document.title = flag
+        ? tr('⚔️ Sua vez! — Fronteira Global', '⚔️ Your turn! — Global Frontier')
+        : DEFAULT_TITLE;
     }, 1100);
   }
 
