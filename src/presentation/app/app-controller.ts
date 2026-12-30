@@ -23,6 +23,7 @@ import {
 import { isAttackBlockedByRound, isFortifyBlockedByRound } from '@/domain/rules/turn-flow';
 import { AccountModal } from '@/presentation/components/account-modal';
 import { ModalManager } from '@/presentation/components/modals';
+import { OpsDashboardModal } from '@/presentation/components/ops-dashboard-modal';
 import { OrientationOverlay } from '@/presentation/components/orientation-overlay';
 import { subscribeLocale } from '@/presentation/i18n/locale';
 import { getBrandName, tr } from '@/presentation/i18n/translations';
@@ -51,6 +52,7 @@ export interface AppRuntimeDeps {
   readonly account: AccountPort;
   readonly audio: AudioPort;
   readonly storage: StoragePort;
+  readonly sessionStorage?: StoragePort;
   readonly updateGuard?: UpdateGuardPort;
   readonly pwa?: PwaPort;
   readonly detectWebGL2: () => boolean;
@@ -111,6 +113,7 @@ export class AppController {
   private readonly gameView: GameView;
   private readonly modals: ModalManager;
   private readonly accountModal: AccountModal;
+  private readonly opsDashboardModal: OpsDashboardModal;
   private readonly orientationOverlay: OrientationOverlay;
 
   private room: ActiveRoomHandle | null = null;
@@ -239,6 +242,7 @@ export class AppController {
         void this.handleRespondFriendRequest(friendshipId, accept),
       onToggleMute: () => this.toggleGlobalMute(),
       onSwitchAccount: () => this.accountModal.open('account'),
+      onOpenOpsDashboard: () => this.opsDashboardModal.open(),
       onInstallPwa: () => void this.handleInstallPwa(),
       onToast: (msg, kind) => this.modals.showToast(msg, kind),
     });
@@ -296,6 +300,7 @@ export class AppController {
       onSignedOut: () => this.handleSignedOut(),
       getActiveRoomCode: () => this.room?.roomCode ?? null,
     });
+    this.opsDashboardModal = new OpsDashboardModal(root, deps.account);
     let wasSignedIn = Boolean(deps.account.getState().profile);
     deps.account.subscribe((acct) => {
       const pendingFriends = acct.friends.filter(
@@ -447,6 +452,7 @@ export class AppController {
       this.hubView.refreshLocale();
       this.lobbyView.refreshLocale();
       this.accountModal.refreshLocale();
+      this.opsDashboardModal.refreshLocale();
       this.orientationOverlay.refreshLocale();
       this.refreshGameUI();
     });
@@ -616,6 +622,39 @@ export class AppController {
       this.orientationOverlay.notifyEnteredGame();
       void this.deps.pwa?.requestLandscapeLock();
     }
+    this.syncPresence();
+  }
+
+  private syncPresence(): void {
+    const view = this.getCurrentView();
+    if (this.inGameScreen && view && view.phase !== 'gameOver' && view.winner === null) {
+      const mode = this.room?.mode === 'local' ? 'local' : 'online';
+      const roomKey =
+        mode === 'local'
+          ? 'local'
+          : this.room?.roomCode
+            ? `online:${this.room.roomCode}`
+            : null;
+      this.deps.account.reportPresence({ status: 'playing', roomKey, matchMode: mode });
+      return;
+    }
+    if (this.screen === 'lobby') {
+      const roomKey =
+        this.room && this.room.mode !== 'local' && this.room.roomCode
+          ? `online:${this.room.roomCode}`
+          : null;
+      this.deps.account.reportPresence({
+        status: 'lobby',
+        roomKey,
+        matchMode: roomKey ? 'online' : null,
+      });
+      return;
+    }
+    this.deps.account.reportPresence({
+      status: this.screen === 'hub' ? 'hub' : 'auth',
+      roomKey: null,
+      matchMode: null,
+    });
   }
 
   private async handleInstallPwa(): Promise<void> {
@@ -754,24 +793,31 @@ export class AppController {
 
   start(): void {
     this.syncSavedRoomBanners();
+    this.syncPresence();
+    window.addEventListener('pagehide', () => this.deps.account.clearPresence());
 
-    // Security: capture ?room=XXXXXX in memory and immediately strip it from the browser URL.
+    // Security: capture ?room=XXXXXX in memory, check email confirmation notice, and immediately strip URL query/hash.
     const params = new URLSearchParams(window.location.search);
     const roomParam = params.get('room')?.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (window.location.search) {
+    const confirmedEmailFromLink = /type=signup/i.test(window.location.hash);
+    if (window.location.search || window.location.hash) {
       window.history.replaceState(null, '', window.location.pathname);
     }
     if (roomParam && roomParam.length === 6) {
       this.pendingInviteRoomCode = roomParam;
     }
+    if (confirmedEmailFromLink) {
+      this.modals.showToast(
+        tr(
+          '✅ E-mail confirmado! Faça login com sua senha para entrar.',
+          '✅ Email confirmed! Sign in with your password to continue.'
+        ),
+        'success'
+      );
+    }
 
-    // Boot on dedicated Login screen; if an existing authenticated session exists, enter Hub automatically.
-    void this.deps.account.init().then(() => {
-      if (this.screen === 'auth' && this.deps.account.getState().profile) {
-        this.setScreen('hub');
-        this.consumePendingInvite();
-      }
-    });
+    // Security: always require explicit sign-in (or Guest click) on app boot; never auto-redirect to Hub.
+    void this.deps.account.init();
 
     this.deps.updateGuard?.start({
       isLocked: () => this.isUpdateLocked(),
@@ -882,7 +928,8 @@ export class AppController {
   }
 
   private readSavedGuestRoom(): SavedGuestRoom | null {
-    const raw = this.deps.storage.getItem(LAST_JOINED_ROOM_KEY);
+    const store = this.deps.sessionStorage ?? this.deps.storage;
+    const raw = store.getItem(LAST_JOINED_ROOM_KEY);
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw) as Partial<StoredGuestRoom>;
@@ -910,12 +957,14 @@ export class AppController {
   }
 
   private persistSavedGuestRoom(room: SavedGuestRoom): void {
+    const store = this.deps.sessionStorage ?? this.deps.storage;
     const payload: StoredGuestRoom = { ...room, savedAt: Date.now() };
-    this.deps.storage.setItem(LAST_JOINED_ROOM_KEY, JSON.stringify(payload));
+    store.setItem(LAST_JOINED_ROOM_KEY, JSON.stringify(payload));
   }
 
   private clearSavedGuestRoom(): void {
-    this.deps.storage.removeItem(LAST_JOINED_ROOM_KEY);
+    const store = this.deps.sessionStorage ?? this.deps.storage;
+    store.removeItem(LAST_JOINED_ROOM_KEY);
   }
 
   private syncSavedRoomBanners(): void {
@@ -1025,6 +1074,7 @@ export class AppController {
 
     this.unsubSession = handle.primarySession.subscribe((snap) => this.handleSessionUpdate(snap));
     this.hideUpdateBanner();
+    this.syncPresence();
     this.deps.updateGuard?.notifyLockStateChanged();
   }
 
@@ -1049,6 +1099,7 @@ export class AppController {
     this.unsubSession = null;
     this.room?.dispose();
     this.room = null;
+    this.syncPresence();
     this.deps.updateGuard?.notifyLockStateChanged();
   }
 
@@ -1249,6 +1300,7 @@ export class AppController {
           this.deps.clearSavedRoomCode(this.room.roomCode ?? undefined);
         }
         this.syncSavedRoomBanners();
+        this.syncPresence();
         this.deps.updateGuard?.notifyLockStateChanged();
       }
 
@@ -1759,6 +1811,7 @@ export class AppController {
 
   private handleSignedOut(): void {
     this.accountModal.close();
+    this.opsDashboardModal.close();
     this.modals.closeIfOpen();
     this.dismissInvitePopup();
     this.gameView.closePopovers();

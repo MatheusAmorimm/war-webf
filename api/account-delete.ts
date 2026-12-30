@@ -1,11 +1,19 @@
-import { assertSafeOrigin, checkRateLimit, secureJsonResponse } from './_lib/security';
+import {
+  assertSafeOrigin,
+  checkRateLimit,
+  isClientIpBanned,
+  secureJsonResponse,
+} from './_lib/security';
 
 const UPSTREAM_TIMEOUT_MS = 8_000;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // LGPD Art. 18(VI): Right to erasure — permanently deletes auth user and cascades all profile/game data.
 export async function POST(request: Request): Promise<Response> {
-  if (!assertSafeOrigin(request)) {
+  if (isClientIpBanned(request)) {
+    return secureJsonResponse({ ok: false, error: 'Acesso bloqueado.' }, 403);
+  }
+  if (!assertSafeOrigin(request, { requireOrigin: true })) {
     return secureJsonResponse({ ok: false, error: 'Origem não permitida.' }, 403);
   }
   if (!checkRateLimit(request, 'account-delete', 5, 60_000)) {

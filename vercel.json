@@ -4,6 +4,58 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/admin",
+      "destination": "/api/canary"
+    },
+    {
+      "source": "/admin/(.*)",
+      "destination": "/api/canary"
+    },
+    {
+      "source": "/wp-admin",
+      "destination": "/api/canary"
+    },
+    {
+      "source": "/wp-admin/(.*)",
+      "destination": "/api/canary"
+    },
+    {
+      "source": "/wp-login.php",
+      "destination": "/api/canary"
+    },
+    {
+      "source": "/phpmyadmin",
+      "destination": "/api/canary"
+    },
+    {
+      "source": "/phpmyadmin/(.*)",
+      "destination": "/api/canary"
+    },
+    {
+      "source": "/.env",
+      "destination": "/api/canary"
+    },
+    {
+      "source": "/.git/(.*)",
+      "destination": "/api/canary"
+    },
+    {
+      "source": "/api/debug",
+      "destination": "/api/canary"
+    },
+    {
+      "source": "/api/graphql",
+      "destination": "/api/canary"
+    },
+    {
+      "source": "/api/config",
+      "destination": "/api/canary"
+    },
+    {
+      "source": "/api/v1/users",
+      "destination": "/api/canary"
+    },
+    {
       "source": "/((?!api/|assets/|geo/|audios/|images/|icons/|version\\.json|manifest\\.webmanifest|sw\\.js|favicon\\.svg|favicon\\.ico).*)",
       "destination": "/index.html"
     }

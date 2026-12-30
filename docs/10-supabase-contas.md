@@ -24,6 +24,34 @@ O plano **Free** do Supabase e o plano **Hobby** da Vercel **não pedem cartão 
 2. Execute [`supabase/migrations/002_lgpd_pgcrypto_avatars_moderation.sql`](../supabase/migrations/002_lgpd_pgcrypto_avatars_moderation.sql).
 3. Execute [`supabase/migrations/003_fix_match_history_rls_and_stats.sql`](../supabase/migrations/003_fix_match_history_rls_and_stats.sql).
 4. Execute [`supabase/migrations/004_fix_account_delete_auth_user.sql`](../supabase/migrations/004_fix_account_delete_auth_user.sql).
+5. Execute [`supabase/migrations/005_ops_telemetry_and_presence.sql`](../supabase/migrations/005_ops_telemetry_and_presence.sql).
+6. Execute [`supabase/migrations/006_security_honeypots_and_hardening.sql`](../supabase/migrations/006_security_honeypots_and_hardening.sql).
+
+### O que a Migration `006` entrega (Honeypots & Anti-Abuso no Banco)
+- **Tabela privada `private.security_events`:** registra alertas (retenção automática dos últimos 500 registros, sem IPs crus nem e-mails).
+- **RPCs isca (honeypots):** `public.get_all_users_export()` e `public.grant_operator_role()` detectam varreduras diretas na API REST do Supabase, registram o evento e respondem `42501 Acesso negado.`.
+- **Triggers anti-abuso:** limites de taxa por usuário diretamente no Postgres para `matches` (5/10min), `friendships` (10/10min), `room_invites` (15/10min), validação de limites numéricos em `match_participants` e teto de 5.000 linhas em `live_presence`.
+- **Integração com o Painel Gerencial:** o `OpsDashboardModal` passa a exibir a seção **Segurança & Honeypots** com alertas de 24h/7d e últimos 10 eventos.
+
+### Armazenamento no Navegador (Inventário)
+- **RAM apenas:** sessão JWT do Supabase (`persistSession: false`, `detectSessionInUrl: false`). Zero tokens salvos em `localStorage`/`sessionStorage`.
+- **`sessionStorage` (selado com `SealedStorage`):** autosave do host (`war:autosave:*`, com nonce único + MAC de integridade; qualquer edição manual invalida o registro).
+- **`sessionStorage`:** token de sala P2P (`war:token:*`), última sala host/convidado.
+- **`localStorage` (não sensível):** idioma, volume de música/efeitos, modo daltônico, qualidade gráfica e histórico/avatar de convidado local.
+
+### O que a Migration `005` entrega (Painel Gerencial do Dono)
+- **Presença ao vivo (`public.live_presence`):** tabela anônima atualizada por heartbeat a cada 45s (sem acesso direto via Data API; apenas escrita pelas RPCs `heartbeat_presence` / `leave_presence` e limpeza automática de 5 minutos).
+- **Allowlist exclusiva (`private.ops_operators`):** somente o(s) dono(s) cadastrados nesse schema privado veem o botão **`📊 Painel`** no Hub e conseguem chamar `public.get_ops_dashboard_metrics()` (qualquer outro usuário recebe `42501 Acesso negado.`).
+- **Zero PII / Zero rota pública `/admin`:** o painel exibe apenas métricas agregadas (jogadores online, partidas rolando, cadastros, atividade de 14 dias, impérios favoritos e últimas 10 partidas anônimas).
+
+Para liberar o acesso ao seu e-mail no **SQL Editor** (após rodar a migration `005`):
+```sql
+insert into private.ops_operators (profile_id, role)
+select id, 'owner'
+from auth.users
+where email = 'SEU_EMAIL@EXEMPLO.COM'
+on conflict (profile_id) do nothing;
+```
 
 ### O que a Migration `004` corrige (Exclusão completa LGPD)
 - Atualiza `public.delete_my_account_data()` para remover também o registro em `auth.users` (além de `public.profiles`), garantindo que o mesmo e-mail possa se recadastrar e receber o e-mail de confirmação mesmo quando o fallback RPC for usado.

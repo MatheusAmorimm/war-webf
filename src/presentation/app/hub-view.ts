@@ -32,6 +32,7 @@ export interface HubViewActions {
   onRespondFriendRequest(friendshipId: string, accept: boolean): void;
   onToggleMute(): void;
   onSwitchAccount(): void;
+  onOpenOpsDashboard?(): void;
   onInstallPwa?(): void;
   onToast(message: string, kind: 'info' | 'success' | 'warn' | 'error'): void;
 }
@@ -48,6 +49,7 @@ export class HubView {
   private readonly headerKickerEl: HTMLElement;
   private readonly headerTitleEl: HTMLElement;
   private readonly langBtn: HTMLButtonElement;
+  private readonly opsBtn: HTMLButtonElement;
   private readonly installBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly bellBtn: HTMLButtonElement;
@@ -168,6 +170,14 @@ export class HubView {
       this.bellPopover.classList.add('hidden');
     });
 
+    this.opsBtn = el('button', {
+      type: 'button',
+      className:
+        'hidden px-3 py-2 rounded-lg bg-emerald-950/85 hover:bg-emerald-900 border border-emerald-400/55 text-emerald-200 text-xs font-black cursor-pointer transition backdrop-blur-md whitespace-nowrap',
+      text: tr('📊 Painel', '📊 Ops'),
+      on: { click: () => actions.onOpenOpsDashboard?.() },
+    });
+
     this.monogramEl = el('div', {
       className:
         'w-11 h-11 rounded-xl bg-gradient-to-br from-[#edd26f] via-[#c4a259] to-[#6f501c] flex items-center justify-center text-[#140e07] font-black text-xl shadow-[0_0_24px_rgba(196,162,89,0.5)] border border-[#f8e7a0]/70',
@@ -198,6 +208,7 @@ export class HubView {
         'div',
         { className: 'flex flex-wrap items-center gap-2' },
         this.langBtn,
+        this.opsBtn,
         this.installBtn,
         this.muteBtn,
         bellWrapper,
@@ -252,6 +263,7 @@ export class HubView {
 
   refreshLocale(): void {
     this.langBtn.textContent = getLanguageButtonLabel();
+    this.opsBtn.textContent = tr('📊 Painel', '📊 Ops');
     this.installBtn.textContent = tr('📲 Baixar App', '📲 Get App');
     this.monogramEl.textContent = getBrandMonogram();
     this.headerKickerEl.textContent = tr('Estratégia Global 3D', 'Global 3D Strategy');
@@ -266,6 +278,7 @@ export class HubView {
 
   setAccountState(state: AccountState): void {
     this.accountState = state;
+    this.opsBtn.classList.toggle('hidden', !state.isOperator);
     clearChildren(this.accountAvatarSlot);
     if (state.profile) {
       this.accountNameEl.textContent = state.profile.displayName;

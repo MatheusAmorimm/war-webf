@@ -13,6 +13,8 @@ import type {
   FriendEntry,
   MatchHistoryEntry,
   MatchRecordInput,
+  OpsDashboardMetrics,
+  PresenceStatus,
   RoomInviteEntry,
   UnlockedAchievement,
 } from '@/application/ports/account-port';
@@ -159,16 +161,175 @@ function translateAuthError(message: string): string {
   return message;
 }
 
+function generatePresenceClientId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID().toLowerCase();
+    }
+  } catch {
+    // Fall back to pseudo-UUID below when crypto.randomUUID is unavailable.
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16);
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function asNum(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+}
+
+function parseOpsMetrics(raw: unknown): OpsDashboardMetrics {
+  const root = asRecord(raw);
+  const live = asRecord(root['live']);
+  const users = asRecord(root['users']);
+  const matches = asRecord(root['matches']);
+  const social = asRecord(root['social']);
+  const security = asRecord(root['security']);
+  const securityEventsRaw = Array.isArray(security['recent_events'])
+    ? security['recent_events']
+    : [];
+  const dailyRaw = Array.isArray(root['daily_activity']) ? root['daily_activity'] : [];
+  const empireRaw = Array.isArray(root['empire_distribution']) ? root['empire_distribution'] : [];
+  const recentRaw = Array.isArray(root['recent_matches']) ? root['recent_matches'] : [];
+
+  return {
+    generatedAt:
+      typeof root['generated_at'] === 'string'
+        ? root['generated_at']
+        : new Date().toISOString(),
+    live: {
+      playersOnline: asNum(live['players_online']),
+      authenticatedOnline: asNum(live['authenticated_online']),
+      guestsOnline: asNum(live['guests_online']),
+      playingPlayers: asNum(live['playing_players']),
+      lobbyPlayers: asNum(live['lobby_players']),
+      activeMatchesTotal: asNum(live['active_matches_total']),
+      activeMatchesOnline: asNum(live['active_matches_online']),
+      activeMatchesLocal: asNum(live['active_matches_local']),
+      waitingLobbies: asNum(live['waiting_lobbies']),
+    },
+    users: {
+      totalRegistered: asNum(users['total_registered']),
+      confirmedEmails: asNum(users['confirmed_emails']),
+      new24h: asNum(users['new_24h']),
+      new7d: asNum(users['new_7d']),
+      new30d: asNum(users['new_30d']),
+      active7d: asNum(users['active_7d']),
+    },
+    matches: {
+      totalFinished: asNum(matches['total_finished']),
+      finished24h: asNum(matches['finished_24h']),
+      finished7d: asNum(matches['finished_7d']),
+      onlineCount: asNum(matches['online_count']),
+      localCount: asNum(matches['local_count']),
+      objectiveWins: asNum(matches['objective_wins']),
+      dominationWins: asNum(matches['domination_wins']),
+      avgRounds: asNum(matches['avg_rounds']),
+      avgDurationSec: asNum(matches['avg_duration_sec']),
+      totalBattles: asNum(matches['total_battles']),
+      totalConquests: asNum(matches['total_conquests']),
+      totalEliminations: asNum(matches['total_eliminations']),
+    },
+    social: {
+      acceptedFriendships: asNum(social['accepted_friendships']),
+      pendingFriendships: asNum(social['pending_friendships']),
+      pendingInvites: asNum(social['pending_invites']),
+      totalAchievementsUnlocked: asNum(social['total_achievements_unlocked']),
+    },
+    ...(root['security']
+      ? {
+          security: {
+            hits24h: asNum(security['hits_24h']),
+            hits7d: asNum(security['hits_7d']),
+            totalEvents: asNum(security['total_events']),
+            recentEvents: securityEventsRaw.map((entry) => {
+              const e = asRecord(entry);
+              return {
+                eventType: typeof e['event_type'] === 'string' ? e['event_type'] : 'unknown',
+                detail: typeof e['detail'] === 'string' ? e['detail'] : '',
+                createdAt: typeof e['created_at'] === 'string' ? e['created_at'] : '',
+              };
+            }),
+          },
+        }
+      : {}),
+    dailyActivity: dailyRaw.map((entry) => {
+      const e = asRecord(entry);
+      return {
+        day: typeof e['day'] === 'string' ? e['day'] : '',
+        matches: asNum(e['matches']),
+        signups: asNum(e['signups']),
+      };
+    }),
+    empireDistribution: empireRaw.map((entry) => {
+      const e = asRecord(entry);
+      return {
+        color: (typeof e['color'] === 'string' ? e['color'] : 'blue') as ArmyColor,
+        count: asNum(e['count']),
+      };
+    }),
+    recentMatches: recentRaw.map((entry) => {
+      const e = asRecord(entry);
+      return {
+        id: typeof e['id'] === 'string' ? e['id'] : '',
+        mode: e['mode'] === 'online' ? 'online' : 'local',
+        victoryMode: e['victory_mode'] === 'domination' ? 'domination' : 'objective',
+        winnerColor: (typeof e['winner_color'] === 'string' ? e['winner_color'] : 'blue') as ArmyColor,
+        rounds: asNum(e['rounds']),
+        durationSec: asNum(e['duration_sec']),
+        playerCount: asNum(e['player_count']),
+        botCount: asNum(e['bot_count']),
+        endedAt: typeof e['ended_at'] === 'string' ? e['ended_at'] : '',
+      };
+    }),
+  };
+}
+
+function purgeLegacySupabaseAuthStorage(): void {
+  if (typeof window === 'undefined') return;
+  for (const store of [window.localStorage, window.sessionStorage]) {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < store.length; i += 1) {
+        const key = store.key(i);
+        if (key && /^sb-.*-auth-token/i.test(key)) {
+          keysToRemove.push(key);
+        }
+      }
+      for (const key of keysToRemove) {
+        store.removeItem(key);
+      }
+    } catch {
+      // Ignore storage errors in restricted browsing modes.
+    }
+  }
+}
+
 export class SupabaseAccountAdapter implements AccountPort {
   private readonly url: string;
   private readonly anonKey: string;
   private readonly configured: boolean;
   private readonly localStore: LocalAccountStore;
   private readonly listeners = new Set<(state: AccountState) => void>();
+  private readonly presenceClientId = generatePresenceClientId();
 
   private client: SupabaseClient | null = null;
   private authUser: User | null = null;
   private socialPollTimer: number | null = null;
+  private presenceTimer: number | null = null;
+  private lastPresenceKey = '';
+  private currentPresence: {
+    status: PresenceStatus;
+    roomKey: string | null;
+    matchMode: 'online' | 'local' | null;
+  } | null = null;
   private state: AccountState;
 
   constructor(storage: StoragePort) {
@@ -186,6 +347,7 @@ export class SupabaseAccountAdapter implements AccountPort {
       supabaseConfigured: this.configured,
       ready: false,
       profile: null,
+      isOperator: false,
       history: this.localStore.getHistory(),
       achievements: this.localStore.getAchievements(),
       friends: [],
@@ -218,15 +380,20 @@ export class SupabaseAccountAdapter implements AccountPort {
     const { createClient } = await import('@supabase/supabase-js');
     this.client = createClient(this.url, this.anonKey, {
       auth: {
-        persistSession: true,
+        // Security: keep JWT sessions strictly in memory so reopening/reloading never auto-logs in.
+        persistSession: false,
         autoRefreshToken: true,
-        detectSessionInUrl: true,
+        detectSessionInUrl: false,
       },
     });
     return this.client;
   }
 
   async init(): Promise<void> {
+    // Purge any previously persisted Supabase JWT tokens from older versions.
+    purgeLegacySupabaseAuthStorage();
+    this.authUser = null;
+
     if (!this.configured) {
       this.emit({ ready: true });
       return;
@@ -237,16 +404,11 @@ export class SupabaseAccountAdapter implements AccountPort {
       return;
     }
 
-    try {
-      const { data } = await client.auth.getSession();
-      this.authUser = data.session?.user ?? null;
-      if (this.authUser) {
-        await this.loadAccountData(client, this.authUser);
-      }
-    } catch {
-      // Surface ready state even if initial session fetch fails offline or due to config.
-    }
-    this.emit({ ready: true });
+    this.emit({
+      ready: true,
+      profile: null,
+      isOperator: false,
+    });
 
     client.auth.onAuthStateChange((_event, session) => {
       const nextUser = session?.user ?? null;
@@ -256,6 +418,7 @@ export class SupabaseAccountAdapter implements AccountPort {
         this.stopSocialPolling();
         this.emit({
           profile: null,
+          isOperator: false,
           history: this.localStore.getHistory(),
           achievements: this.localStore.getAchievements(),
           friends: [],
@@ -266,9 +429,6 @@ export class SupabaseAccountAdapter implements AccountPort {
         this.startSocialPolling(client);
       }
     });
-    if (this.authUser) {
-      this.startSocialPolling(client);
-    }
   }
 
   private startSocialPolling(client: SupabaseClient): void {
@@ -338,8 +498,26 @@ export class SupabaseAccountAdapter implements AccountPort {
     await Promise.all([
       this.fetchHistoryAndAchievements(client, user.id),
       this.fetchSocialData(client, user.id),
+      this.checkOperatorRole(client),
     ]);
     return { ok: true };
+  }
+
+  private async checkOperatorRole(client: SupabaseClient): Promise<void> {
+    try {
+      const rpcRes = await withTimeout(
+        client.rpc('is_ops_operator'),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+      if (rpcRes.error) {
+        this.emit({ isOperator: false });
+        return;
+      }
+      this.emit({ isOperator: Boolean(rpcRes.data) });
+    } catch {
+      this.emit({ isOperator: false });
+    }
   }
 
   private async fetchHistoryAndAchievements(
@@ -396,7 +574,7 @@ export class SupabaseAccountAdapter implements AccountPort {
         );
         if (matchesRes.error) {
           console.warn(
-            'Erro ao carregar histórico de partidas no Supabase (aplique a migration 003_fix_match_history_rls_and_stats.sql):',
+            'Erro ao carregar histórico de partidas no Supabase:',
             matchesRes.error.message
           );
           return null;
@@ -589,6 +767,7 @@ export class SupabaseAccountAdapter implements AccountPort {
       if (data.user && data.session) {
         this.authUser = data.user;
         await this.loadAccountData(client, data.user);
+        this.startSocialPolling(client);
       }
       return { ok: true };
     } catch (err) {
@@ -618,6 +797,7 @@ export class SupabaseAccountAdapter implements AccountPort {
         if (!loaded.ok) {
           return loaded;
         }
+        this.startSocialPolling(client);
       }
       return { ok: true };
     } catch (err) {
@@ -633,6 +813,7 @@ export class SupabaseAccountAdapter implements AccountPort {
     this.authUser = null;
     this.emit({
       profile: null,
+      isOperator: false,
       history: this.localStore.getHistory(),
       achievements: this.localStore.getAchievements(),
       friends: [],
@@ -958,7 +1139,7 @@ export class SupabaseAccountAdapter implements AccountPort {
         ok: false,
         error:
           matchErr?.message ??
-          'Falha ao salvar partida no Supabase. Aplique a migration 003_fix_match_history_rls_and_stats.sql.',
+          'Falha ao salvar partida no Supabase. Tente novamente em instantes.',
       };
     }
 
@@ -1182,6 +1363,107 @@ export class SupabaseAccountAdapter implements AccountPort {
     } catch (err) {
       await this.fetchSocialData(client, user.id);
       return { ok: false, error: safeErrorText(err, 'Erro ao dispensar convite.') };
+    }
+  }
+
+  private sendPresenceHeartbeat(force = false): void {
+    if (!this.configured || !this.currentPresence) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible' && !force) {
+      return;
+    }
+    const { status, roomKey, matchMode } = this.currentPresence;
+    const effectiveRoomKey =
+      roomKey === 'local' ? `local:${this.presenceClientId.slice(0, 12)}` : roomKey;
+    const key = `${this.authUser?.id ?? 'anon'}|${status}|${effectiveRoomKey ?? ''}|${matchMode ?? ''}`;
+    if (!force && key === this.lastPresenceKey) return;
+    this.lastPresenceKey = key;
+
+    void this.ensureClient()
+      .then((client) => {
+        if (!client) return;
+        return client.rpc('heartbeat_presence', {
+          p_client_id: this.presenceClientId,
+          p_status: status,
+          p_room_key: effectiveRoomKey,
+          p_match_mode: matchMode,
+        });
+      })
+      .catch(() => {
+        // Presence telemetry must never disrupt gameplay.
+      });
+  }
+
+  reportPresence(params: {
+    status: PresenceStatus;
+    roomKey?: string | null;
+    matchMode?: 'online' | 'local' | null;
+  }): void {
+    if (!this.configured) return;
+    this.currentPresence = {
+      status: params.status,
+      roomKey: params.roomKey ?? null,
+      matchMode: params.matchMode ?? null,
+    };
+    this.sendPresenceHeartbeat(false);
+
+    if (this.presenceTimer === null && typeof window !== 'undefined') {
+      this.presenceTimer = window.setInterval(() => {
+        this.sendPresenceHeartbeat(true);
+      }, 45_000);
+    }
+  }
+
+  clearPresence(): void {
+    if (this.presenceTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.presenceTimer);
+      this.presenceTimer = null;
+    }
+    this.currentPresence = null;
+    this.lastPresenceKey = '';
+    if (!this.configured || !this.client) return;
+    void this.client
+      .rpc('leave_presence', { p_client_id: this.presenceClientId })
+      .then(
+        () => undefined,
+        () => undefined
+      );
+  }
+
+  reportSecurityTrap(kind: 'ui_honeypot' | 'bot_submit_burst'): void {
+    if (!this.configured) return;
+    void this.ensureClient()
+      .then((client) => {
+        if (!client) return;
+        return client.rpc('report_client_trap', { p_kind: kind });
+      })
+      .catch(() => {
+        // Security telemetry must never reveal internal state to attackers.
+      });
+  }
+
+  async fetchOpsMetrics(): Promise<ActionResult<OpsDashboardMetrics>> {
+    const client = await this.ensureClient();
+    if (!client || !this.authUser) {
+      return { ok: false, error: 'Faça login com a conta administradora.' };
+    }
+    try {
+      const res = await withTimeout(
+        client.rpc('get_ops_dashboard_metrics'),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+      if (res.error) {
+        return {
+          ok: false,
+          error: res.error.message || 'Acesso negado ao painel gerencial.',
+        };
+      }
+      return { ok: true, data: parseOpsMetrics(res.data) };
+    } catch (err) {
+      return {
+        ok: false,
+        error: safeErrorText(err, 'Erro ao carregar métricas gerenciais.'),
+      };
     }
   }
 }

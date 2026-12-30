@@ -1,4 +1,9 @@
-import { assertSafeOrigin, checkRateLimit, secureJsonResponse } from './_lib/security';
+import {
+  assertSafeOrigin,
+  checkRateLimit,
+  isClientIpBanned,
+  secureJsonResponse,
+} from './_lib/security';
 
 const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -7,6 +12,9 @@ const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
 
 // Vercel Serverless Function (Web Fetch API) returning ephemeral TURN credentials when configured.
 export async function GET(request: Request): Promise<Response> {
+  if (isClientIpBanned(request)) {
+    return secureJsonResponse({ iceServers: DEFAULT_STUN_SERVERS, turnEnabled: false }, 403);
+  }
   if (!assertSafeOrigin(request)) {
     return secureJsonResponse({ iceServers: DEFAULT_STUN_SERVERS, turnEnabled: false }, 403);
   }

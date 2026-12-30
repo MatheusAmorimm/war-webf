@@ -15,7 +15,12 @@ import { createLoopbackNetwork } from '@/infrastructure/net/loopback-transport';
 import { BrowserUpdateGuard } from '@/infrastructure/net/update-guard';
 import { BrowserPwaInstallAdapter } from '@/infrastructure/pwa/pwa-install';
 import { CryptoRng } from '@/infrastructure/rng/crypto-rng';
-import { BrowserStorage } from '@/infrastructure/storage/browser-storage';
+import {
+  BrowserStorage,
+  SessionBrowserStorage,
+  purgeLegacySensitiveLocalStorage,
+} from '@/infrastructure/storage/browser-storage';
+import { SealedStorage } from '@/infrastructure/storage/sealed-storage';
 import { AppController, type ActiveRoomHandle } from '@/presentation/app/app-controller';
 import { Map2DRenderer } from '@/presentation/map2d/map2d-renderer';
 import type { PlayerId } from '@/domain/model/ids';
@@ -35,8 +40,12 @@ function bootstrap(): void {
   const root = document.getElementById('app');
   if (!root) return;
 
+  purgeLegacySensitiveLocalStorage();
+
   const clock = new SystemClock();
   const storage = new BrowserStorage();
+  const sessionStorage = new SessionBrowserStorage();
+  const sealedHostStorage = new SealedStorage(sessionStorage);
   const rng = new CryptoRng();
   const audio = new WebAudioAdapter();
   const account = createSupabaseAccountAdapter(storage);
@@ -47,42 +56,43 @@ function bootstrap(): void {
     account,
     audio,
     storage,
+    sessionStorage,
     updateGuard,
     pwa,
     detectWebGL2,
     clearSavedRoomCode(roomCode?: string): void {
-      const last = storage.getItem(LAST_HOST_ROOM_KEY);
+      const last = sessionStorage.getItem(LAST_HOST_ROOM_KEY);
       if (roomCode) {
-        storage.removeItem(getAutosaveStorageKey(roomCode));
+        sealedHostStorage.removeItem(getAutosaveStorageKey(roomCode));
       }
       if (last && (!roomCode || last.toUpperCase() === roomCode.toUpperCase())) {
-        storage.removeItem(getAutosaveStorageKey(last));
-        storage.removeItem(LAST_HOST_ROOM_KEY);
+        sealedHostStorage.removeItem(getAutosaveStorageKey(last));
+        sessionStorage.removeItem(LAST_HOST_ROOM_KEY);
       } else if (!roomCode && last) {
-        storage.removeItem(getAutosaveStorageKey(last));
-        storage.removeItem(LAST_HOST_ROOM_KEY);
+        sealedHostStorage.removeItem(getAutosaveStorageKey(last));
+        sessionStorage.removeItem(LAST_HOST_ROOM_KEY);
       }
     },
     findSavedRoomCode(): string | null {
-      const code = storage.getItem(LAST_HOST_ROOM_KEY);
+      const code = sessionStorage.getItem(LAST_HOST_ROOM_KEY);
       if (!code) return null;
       const key = getAutosaveStorageKey(code);
-      const saved = storage.getItem(key);
+      const saved = sealedHostStorage.getItem(key);
       if (!saved) {
-        storage.removeItem(LAST_HOST_ROOM_KEY);
+        sessionStorage.removeItem(LAST_HOST_ROOM_KEY);
         return null;
       }
       try {
         const parsed = JSON.parse(saved) as AuthoritySnapshot;
         if (!isResumableAuthoritySnapshot(parsed, clock.now())) {
-          storage.removeItem(key);
-          storage.removeItem(LAST_HOST_ROOM_KEY);
+          sealedHostStorage.removeItem(key);
+          sessionStorage.removeItem(LAST_HOST_ROOM_KEY);
           return null;
         }
         return code;
       } catch {
-        storage.removeItem(key);
-        storage.removeItem(LAST_HOST_ROOM_KEY);
+        sealedHostStorage.removeItem(key);
+        sessionStorage.removeItem(LAST_HOST_ROOM_KEY);
         return null;
       }
     },
@@ -108,7 +118,7 @@ function bootstrap(): void {
         transport: hybrid.authorityTransport,
         rng,
         clock,
-        storage,
+        storage: sealedHostStorage,
         initialRules: rules,
       });
 
@@ -118,11 +128,11 @@ function bootstrap(): void {
         preferredColor: color,
         transport: hybrid.localClientTransport,
         clock,
-        storage,
+        storage: sessionStorage,
         rng,
       });
 
-      storage.setItem(LAST_HOST_ROOM_KEY, roomCode);
+      sessionStorage.setItem(LAST_HOST_ROOM_KEY, roomCode);
 
       return {
         mode: 'online-host',
@@ -138,28 +148,28 @@ function bootstrap(): void {
     },
     async resumeOnlineHostRoom(roomCode): Promise<ActiveRoomHandle | null> {
       const key = getAutosaveStorageKey(roomCode);
-      const raw = storage.getItem(key);
+      const raw = sealedHostStorage.getItem(key);
       if (!raw) {
-        storage.removeItem(LAST_HOST_ROOM_KEY);
+        sessionStorage.removeItem(LAST_HOST_ROOM_KEY);
         return null;
       }
       let snapshot: AuthoritySnapshot;
       try {
         snapshot = JSON.parse(raw) as AuthoritySnapshot;
       } catch {
-        storage.removeItem(key);
-        storage.removeItem(LAST_HOST_ROOM_KEY);
+        sealedHostStorage.removeItem(key);
+        sessionStorage.removeItem(LAST_HOST_ROOM_KEY);
         return null;
       }
       if (!isResumableAuthoritySnapshot(snapshot, clock.now())) {
-        storage.removeItem(key);
-        storage.removeItem(LAST_HOST_ROOM_KEY);
+        sealedHostStorage.removeItem(key);
+        sessionStorage.removeItem(LAST_HOST_ROOM_KEY);
         return null;
       }
       const hostSeat = snapshot.lobby.seats.find((s) => s.isHost);
       if (!hostSeat) {
-        storage.removeItem(key);
-        storage.removeItem(LAST_HOST_ROOM_KEY);
+        sealedHostStorage.removeItem(key);
+        sessionStorage.removeItem(LAST_HOST_ROOM_KEY);
         return null;
       }
 
@@ -177,7 +187,7 @@ function bootstrap(): void {
           transport: hybrid.authorityTransport,
           rng,
           clock,
-          storage,
+          storage: sealedHostStorage,
         },
         snapshot
       );
@@ -188,7 +198,7 @@ function bootstrap(): void {
         preferredColor: hostSeat.color,
         transport: hybrid.localClientTransport,
         clock,
-        storage,
+        storage: sessionStorage,
         rng,
       });
 
@@ -216,7 +226,7 @@ function bootstrap(): void {
         preferredColor: color,
         transport,
         clock,
-        storage,
+        storage: sessionStorage,
         rng,
         ...(spectate ? { spectate: true } : {}),
       });

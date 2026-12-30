@@ -412,6 +412,7 @@ export class AuthView {
             e.preventDefault();
             if (this.busy) return;
             if (honeypot.isTripped()) {
+              this.account.reportSecurityTrap('ui_honeypot');
               this.feedback = {
                 text: tr('Submissão bloqueada por segurança.', 'Submission blocked for security.'),
                 kind: 'error',
@@ -420,6 +421,7 @@ export class AuthView {
               return;
             }
             if (!submitGuard.canSubmit()) {
+              this.account.reportSecurityTrap('bot_submit_burst');
               this.feedback = {
                 text: tr('Aguarde um instante antes de tentar novamente.', 'Please wait a moment before trying again.'),
                 kind: 'error',

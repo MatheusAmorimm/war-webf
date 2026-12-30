@@ -894,7 +894,14 @@ export class AccountModal {
           on: {
             submit: (e) => {
               e.preventDefault();
-              if (honeypot.isTripped() || !submitGuard.canSubmit()) return;
+              if (honeypot.isTripped()) {
+                this.account.reportSecurityTrap('ui_honeypot');
+                return;
+              }
+              if (!submitGuard.canSubmit()) {
+                this.account.reportSecurityTrap('bot_submit_burst');
+                return;
+              }
               if (this.authMode === 'signup') {
                 if (isBlockedName(userInput.value) || isBlockedName(nameInput.value)) {
                   this.feedback = {

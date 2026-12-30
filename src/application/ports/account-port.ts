@@ -84,10 +84,92 @@ export interface RoomInviteEntry {
   readonly createdAt: string;
 }
 
+export type PresenceStatus = 'auth' | 'hub' | 'lobby' | 'playing';
+
+export interface OpsDailyActivityPoint {
+  readonly day: string;
+  readonly matches: number;
+  readonly signups: number;
+}
+
+export interface OpsEmpireDistributionEntry {
+  readonly color: ArmyColor;
+  readonly count: number;
+}
+
+export interface OpsRecentMatchEntry {
+  readonly id: string;
+  readonly mode: 'online' | 'local';
+  readonly victoryMode: VictoryMode;
+  readonly winnerColor: ArmyColor;
+  readonly rounds: number;
+  readonly durationSec: number;
+  readonly playerCount: number;
+  readonly botCount: number;
+  readonly endedAt: string;
+}
+
+export interface OpsDashboardMetrics {
+  readonly generatedAt: string;
+  readonly live: {
+    readonly playersOnline: number;
+    readonly authenticatedOnline: number;
+    readonly guestsOnline: number;
+    readonly playingPlayers: number;
+    readonly lobbyPlayers: number;
+    readonly activeMatchesTotal: number;
+    readonly activeMatchesOnline: number;
+    readonly activeMatchesLocal: number;
+    readonly waitingLobbies: number;
+  };
+  readonly users: {
+    readonly totalRegistered: number;
+    readonly confirmedEmails: number;
+    readonly new24h: number;
+    readonly new7d: number;
+    readonly new30d: number;
+    readonly active7d: number;
+  };
+  readonly matches: {
+    readonly totalFinished: number;
+    readonly finished24h: number;
+    readonly finished7d: number;
+    readonly onlineCount: number;
+    readonly localCount: number;
+    readonly objectiveWins: number;
+    readonly dominationWins: number;
+    readonly avgRounds: number;
+    readonly avgDurationSec: number;
+    readonly totalBattles: number;
+    readonly totalConquests: number;
+    readonly totalEliminations: number;
+  };
+  readonly social: {
+    readonly acceptedFriendships: number;
+    readonly pendingFriendships: number;
+    readonly pendingInvites: number;
+    readonly totalAchievementsUnlocked: number;
+  };
+  readonly security?: {
+    readonly hits24h: number;
+    readonly hits7d: number;
+    readonly totalEvents: number;
+    readonly recentEvents: readonly {
+      readonly eventType: string;
+      readonly detail: string;
+      readonly createdAt: string;
+    }[];
+  };
+  readonly dailyActivity: readonly OpsDailyActivityPoint[];
+  readonly empireDistribution: readonly OpsEmpireDistributionEntry[];
+  readonly recentMatches: readonly OpsRecentMatchEntry[];
+}
+
 export interface AccountState {
   readonly supabaseConfigured: boolean;
   readonly ready: boolean;
   readonly profile: AccountProfile | null;
+  readonly isOperator: boolean;
   readonly history: readonly MatchHistoryEntry[];
   readonly achievements: readonly UnlockedAchievement[];
   readonly friends: readonly FriendEntry[];
@@ -129,6 +211,14 @@ export interface AccountPort {
   recordMatch(input: MatchRecordInput): Promise<ActionResult<AchievementId[]>>;
   refreshHistory(): Promise<void>;
   refreshSocial(): Promise<void>;
+  reportPresence(params: {
+    status: PresenceStatus;
+    roomKey?: string | null;
+    matchMode?: 'online' | 'local' | null;
+  }): void;
+  clearPresence(): void;
+  reportSecurityTrap(kind: 'ui_honeypot' | 'bot_submit_burst'): void;
+  fetchOpsMetrics(): Promise<ActionResult<OpsDashboardMetrics>>;
   sendFriendRequest(usernameOrCode: string): Promise<ActionResult>;
   respondFriendRequest(friendshipId: string, accept: boolean): Promise<ActionResult>;
   removeFriend(friendshipId: string): Promise<ActionResult>;

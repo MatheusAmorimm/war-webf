@@ -46,7 +46,8 @@ export default defineConfig(({ mode }) => {
       __APP_BUILD_ID__: JSON.stringify(appBuildId),
     },
     esbuild: {
-      drop: ['debugger'],
+      drop: mode === 'development' ? ['debugger'] : ['console', 'debugger'],
+      legalComments: 'none',
     },
     build: {
       target: 'es2022',

@@ -3,6 +3,7 @@ import {
   assertSafeOrigin,
   checkRateLimit,
   isCleanServerName,
+  isClientIpBanned,
   secureJsonResponse,
 } from './_lib/security';
 
@@ -56,7 +57,10 @@ function jsonResponse(body: unknown, status: number): Response {
 
 // Vercel Serverless Function (Web Fetch API) for authoritative match & achievement recording.
 export async function POST(request: Request): Promise<Response> {
-  if (!assertSafeOrigin(request)) {
+  if (isClientIpBanned(request)) {
+    return jsonResponse({ ok: false, error: 'Acesso bloqueado.' }, 403);
+  }
+  if (!assertSafeOrigin(request, { requireOrigin: true })) {
     return jsonResponse({ ok: false, error: 'Origem não permitida.' }, 403);
   }
   if (!checkRateLimit(request, 'matches', 20, 60_000)) {

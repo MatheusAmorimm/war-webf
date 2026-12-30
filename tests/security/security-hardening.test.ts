@@ -7,6 +7,9 @@ import { isBlockedName, moderateChatMessage } from '@/application/security/conte
 import { validatePassword } from '@/application/security/password-policy';
 import { CLASSIC_BOARD } from '@/domain/board/classic-board';
 import { RequestTimeoutError, withTimeout } from '@/infrastructure/net/http-client';
+import { MemoryStorage } from '@/infrastructure/storage/memory-storage';
+import { SealedStorage } from '@/infrastructure/storage/sealed-storage';
+import { assertSafeOrigin, banClientIp, isClientIpBanned } from '../../api/_lib/security';
 
 function collectTsFiles(dir: string): string[] {
   const results: string[] = [];
@@ -95,6 +98,120 @@ describe('Security hardening (SQLi, XSS, code injection, timeouts)', () => {
   it('does not expose any public /admin route in src/ or api/', () => {
     const apiFiles = readdirSync(path.resolve(process.cwd(), 'api'));
     expect(apiFiles.some((f) => f.toLowerCase().includes('admin'))).toBe(false);
+  });
+
+  it('locks down ops telemetry tables and RPC to private.ops_operators', () => {
+    const sql = readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/005_ops_telemetry_and_presence.sql'),
+      'utf8'
+    );
+    expect(sql).toContain('revoke all on table private.ops_operators from public, anon, authenticated;');
+    expect(sql).toContain('revoke all on table public.live_presence from public, anon, authenticated;');
+    expect(sql).toContain("raise exception 'Acesso negado.' using errcode = '42501';");
+    expect(sql).toContain('revoke execute on function public.get_ops_dashboard_metrics() from public, anon;');
+  });
+
+  it('keeps Supabase Auth sessions strictly in memory with no auto-login from storage or URL', () => {
+    const adapter = readFileSync(
+      path.resolve(process.cwd(), 'src/infrastructure/account/supabase-account-adapter.ts'),
+      'utf8'
+    );
+    expect(adapter).toContain('persistSession: false');
+    expect(adapter).toContain('detectSessionInUrl: false');
+    expect(adapter).toContain('purgeLegacySupabaseAuthStorage()');
+  });
+
+  it('seals sensitive storage entries with per-write nonces and rejects tampering', () => {
+    const inner = new MemoryStorage();
+    const sealed = new SealedStorage(inner);
+    const secretPayload = JSON.stringify({ objective: 'DESTROY_RED', token: 'super_secret_token' });
+
+    sealed.setItem('war:autosave:ROOM1', secretPayload);
+    const raw1 = inner.getItem('war:autosave:ROOM1');
+    expect(raw1).not.toBeNull();
+    expect(raw1).toContain('fg:s1:');
+    expect(raw1).not.toContain('DESTROY_RED');
+    expect(raw1).not.toContain('super_secret_token');
+    expect(sealed.getItem('war:autosave:ROOM1')).toBe(secretPayload);
+
+    // Writing the same payload again must yield a distinct ciphertext (fresh nonce).
+    sealed.setItem('war:autosave:ROOM1', secretPayload);
+    const raw2 = inner.getItem('war:autosave:ROOM1');
+    expect(raw2).not.toBe(raw1);
+
+    // Any byte tampering must cause getItem() to return null and purge the entry.
+    const tampered = `${raw2!.slice(0, -1)}${raw2!.endsWith('A') ? 'B' : 'A'}`;
+    inner.setItem('war:autosave:ROOM1', tampered);
+    expect(sealed.getItem('war:autosave:ROOM1')).toBeNull();
+    expect(inner.getItem('war:autosave:ROOM1')).toBeNull();
+  });
+
+  it('enforces exact Origin checks (no *.vercel.app wildcard) and IP bans in API helpers', () => {
+    const makeReq = (url: string, headers: Record<string, string>) =>
+      new Request(url, { headers });
+
+    // Reject attacker-controlled *.vercel.app origin.
+    expect(
+      assertSafeOrigin(
+        makeReq('https://war.example.com/api/matches', {
+          origin: 'https://evil-attacker.vercel.app',
+        }),
+        { requireOrigin: true }
+      )
+    ).toBe(false);
+
+    // Reject missing Origin when required on remote host.
+    expect(
+      assertSafeOrigin(makeReq('https://war.example.com/api/matches', {}), {
+        requireOrigin: true,
+      })
+    ).toBe(false);
+
+    // Allow exact same origin.
+    expect(
+      assertSafeOrigin(
+        makeReq('https://war.example.com/api/matches', {
+          origin: 'https://war.example.com',
+        }),
+        { requireOrigin: true }
+      )
+    ).toBe(true);
+
+    // Reject explicit cross-site fetch metadata.
+    expect(
+      assertSafeOrigin(
+        makeReq('https://war.example.com/api/matches', {
+          origin: 'https://war.example.com',
+          'sec-fetch-site': 'cross-site',
+        }),
+        { requireOrigin: true }
+      )
+    ).toBe(false);
+
+    // Scanner IP ban enforcement.
+    const scannerReq = makeReq('https://war.example.com/api/matches', {
+      'x-forwarded-for': '203.0.113.99',
+    });
+    expect(isClientIpBanned(scannerReq)).toBe(false);
+    banClientIp(scannerReq, 60_000);
+    expect(isClientIpBanned(scannerReq)).toBe(true);
+  });
+
+  it('hardens production Vite builds and locks down DB honeypot migration 006', () => {
+    const viteCfg = readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf8');
+    expect(viteCfg).toContain('sourcemap: false');
+    expect(viteCfg).toContain("['console', 'debugger']");
+    expect(viteCfg).toContain("legalComments: 'none'");
+
+    const sql = readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/006_security_honeypots_and_hardening.sql'),
+      'utf8'
+    );
+    expect(sql).toContain('revoke all on table private.security_events from public, anon, authenticated;');
+    expect(sql).toContain('public.get_all_users_export()');
+    expect(sql).toContain('public.grant_operator_role(');
+    expect(sql).toContain('grant execute on function public.record_edge_security_event(text, text, text) to service_role;');
+    expect(sql).toContain('trg_guard_match_insert');
   });
 
   it('enforces strong password complexity (8+, uppercase, lowercase, digit, and symbol)', () => {
