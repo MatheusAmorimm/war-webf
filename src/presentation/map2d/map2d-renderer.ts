@@ -349,11 +349,6 @@ export class Map2DRenderer implements MapRendererPort {
     }
     panGroup.appendChild(routesGroup);
 
-    const reducedMotion = Boolean(
-      typeof window !== 'undefined' &&
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    );
-
     // Decorative animated ships cruising open-ocean lanes beneath territory borders.
     const ambientShipsGroup = document.createElementNS(SVG_NS, 'g');
     ambientShipsGroup.setAttribute('pointer-events', 'none');
@@ -396,18 +391,13 @@ export class Map2DRenderer implements MapRendererPort {
       glyph.append(wake, hull, cabin, funnel);
       wrap.appendChild(glyph);
 
-      const firstPt = shipRoute.points[0];
-      if (reducedMotion && firstPt) {
-        wrap.setAttribute('transform', `translate(${firstPt[0]} ${firstPt[1]})`);
-      } else {
-        const motion = document.createElementNS(SVG_NS, 'animateMotion');
-        motion.setAttribute('dur', `${shipRoute.durationSec}s`);
-        motion.setAttribute('repeatCount', 'indefinite');
-        motion.setAttribute('rotate', 'auto');
-        motion.setAttribute('begin', `${-(shipRoute.durationSec * shipRoute.initialPhase).toFixed(2)}s`);
-        motion.setAttribute('path', pathD);
-        wrap.appendChild(motion);
-      }
+      const motion = document.createElementNS(SVG_NS, 'animateMotion');
+      motion.setAttribute('dur', `${shipRoute.durationSec}s`);
+      motion.setAttribute('repeatCount', 'indefinite');
+      motion.setAttribute('rotate', 'auto');
+      motion.setAttribute('begin', `${-(shipRoute.durationSec * shipRoute.initialPhase).toFixed(2)}s`);
+      motion.setAttribute('path', pathD);
+      wrap.appendChild(motion);
       ambientShipsGroup.appendChild(wrap);
     }
     this.ambientShipsGroup = ambientShipsGroup;
@@ -483,18 +473,13 @@ export class Map2DRenderer implements MapRendererPort {
       glyph.append(contrail, body);
       wrap.appendChild(glyph);
 
-      const firstPt = planeRoute.points[0];
-      if (reducedMotion && firstPt) {
-        wrap.setAttribute('transform', `translate(${firstPt[0]} ${firstPt[1]})`);
-      } else {
-        const motion = document.createElementNS(SVG_NS, 'animateMotion');
-        motion.setAttribute('dur', `${planeRoute.durationSec}s`);
-        motion.setAttribute('repeatCount', 'indefinite');
-        motion.setAttribute('rotate', 'auto');
-        motion.setAttribute('begin', `${-(planeRoute.durationSec * planeRoute.initialPhase).toFixed(2)}s`);
-        motion.setAttribute('path', pathD);
-        wrap.appendChild(motion);
-      }
+      const motion = document.createElementNS(SVG_NS, 'animateMotion');
+      motion.setAttribute('dur', `${planeRoute.durationSec}s`);
+      motion.setAttribute('repeatCount', 'indefinite');
+      motion.setAttribute('rotate', 'auto');
+      motion.setAttribute('begin', `${-(planeRoute.durationSec * planeRoute.initialPhase).toFixed(2)}s`);
+      motion.setAttribute('path', pathD);
+      wrap.appendChild(motion);
       ambientPlanesGroup.appendChild(wrap);
     }
     this.ambientPlanesGroup = ambientPlanesGroup;

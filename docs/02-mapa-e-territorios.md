@@ -62,10 +62,10 @@ As **figuras das cartas** (▲ = `triangle`, ■ = `square`, ● = `circle`) **n
 
 | ID | Nome | Adjacentes |
 |----|------|------------|
-| `argelia` | Argélia | **brasil**, **franca**, egito, congo, sudao |
+| `argelia` | Argélia | **brasil**, **franca**, egito, congo |
 | `egito` | Egito | **polonia**, **franca**, argelia, congo, sudao, **orientemedio** |
 | `congo` | Congo | argelia, egito, sudao, africasul |
-| `sudao` | Sudão | argelia, egito, congo, africasul, madagascar |
+| `sudao` | Sudão | egito, congo, africasul, madagascar |
 | `africasul` | África do Sul | congo, sudao, madagascar |
 | `madagascar` | Madagascar | sudao, africasul |
 
@@ -100,13 +100,13 @@ As **figuras das cartas** (▲ = `triangle`, ■ = `square`, ● = `circle`) **n
 ## 3. Invariantes do grafo (testar automaticamente)
 
 - 42 territórios; contagem por continente conforme tabela da seção 1.
-- **81 arestas**, todas **simétricas** (se A→B então B→A). O código **não** deve "consertar" simetria em runtime
+- **80 arestas**, todas **simétricas** (se A→B então B→A). O código **não** deve "consertar" simetria em runtime
   (o legado faz isso); a simetria é verificada por teste.
 - Grafo **conexo**.
 - Nenhuma aresta de um território para ele mesmo; nenhum ID desconhecido.
 
 `[VERIFICAR]` Algumas arestas variam entre edições do tabuleiro físico (ex.: `polonia–egito`, `franca–polonia`).
-As arestas `moscou–alemanha`, `ottawa–groenlandia` e `california–ottawa` foram removidas conforme `ADR-008`.
+As arestas `moscou–alemanha`, `ottawa–groenlandia`, `california–ottawa` e `argelia–sudao` foram removidas (as três primeiras conforme `ADR-008`).
 
 ## 4. Ligações marítimas (desenho)
 

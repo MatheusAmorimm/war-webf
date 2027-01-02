@@ -107,6 +107,16 @@ export type DomainEvent =
       readonly continentReinforcements: Readonly<Partial<Record<ContinentId, number>>>;
     }
   | {
+      readonly type: 'OperatorArmiesAdded';
+      readonly territoryId: TerritoryId;
+      readonly targetPlayerId: PlayerId;
+      readonly amount: number;
+    }
+  | {
+      readonly type: 'OperatorTurnSkipped';
+      readonly skippedPlayerId: PlayerId;
+    }
+  | {
       readonly type: 'GameWon';
       readonly winner: WinnerInfo;
     };

@@ -40,6 +40,7 @@ export interface GameViewActions {
   onNextPhase(): void;
   onUndoReinforce(): void;
   onOpenObjective(): void;
+  onOpenOperatorConsole?(): void;
   onOpenCards(): void;
   onOpenRules(): void;
   onToggleMapMode(): void;
@@ -95,6 +96,7 @@ export class GameView {
   private readonly activeDot: HTMLElement;
   private readonly activeName: HTMLElement;
   private readonly objectiveBtn: HTMLButtonElement;
+  private readonly opsConsoleBtn: HTMLButtonElement;
   private readonly surrenderBtn: HTMLButtonElement;
   private readonly colorblindBtn: HTMLButtonElement;
   private readonly modeBtn: HTMLButtonElement;
@@ -212,6 +214,19 @@ export class GameView {
       },
       el('span', { text: '🎯' }),
       el('span', { className: 'hidden sm:inline ml-1', text: 'Objetivo' })
+    );
+    this.opsConsoleBtn = el(
+      'button',
+      {
+        type: 'button',
+        className:
+          'hidden px-2 sm:px-2.5 py-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-900/90 border border-emerald-400/60 text-emerald-200 font-bold transition shrink-0 whitespace-nowrap cursor-pointer',
+        title: 'Console de Moderação ADM (F9)',
+        attrs: { 'aria-label': 'Console ADM' },
+        on: { click: () => actions.onOpenOperatorConsole?.() },
+      },
+      el('span', { text: '🛡️' }),
+      el('span', { className: 'hidden sm:inline ml-1', text: 'ADM' })
     );
     this.surrenderBtn = el(
       'button',
@@ -453,6 +468,7 @@ export class GameView {
         'div',
         { className: 'flex items-center gap-1 sm:gap-1.5 text-xs shrink-0' },
         this.objectiveBtn,
+        this.opsConsoleBtn,
         this.colorblindBtn,
         this.modeBtn,
         qualityGroup,
@@ -1023,6 +1039,10 @@ export class GameView {
     this.colorblindBtn.className = enabled
       ? 'px-2 py-1.5 rounded-lg bg-[#c4a259] border border-[#edd26f] text-slate-950 text-xs font-extrabold transition'
       : 'px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold transition';
+  }
+
+  setOperatorMode(isOperator: boolean): void {
+    this.opsConsoleBtn.classList.toggle('hidden', !isOperator);
   }
 
   setSpectatorMode(isSpectator: boolean): void {

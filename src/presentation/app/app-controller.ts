@@ -12,6 +12,7 @@ import { parseAuthCallbackFromUrl } from '@/application/security/auth-recovery';
 import type { ClientSession, ClientSessionSnapshot } from '@/application/session/client-session';
 import { CLASSIC_BOARD_INDEX } from '@/domain/board/classic-board';
 import type { ContinentId, TerritoryId } from '@/domain/board/types';
+import type { OperatorCommand } from '@/domain/commands/operator-actions';
 import type { GamePhase } from '@/domain/model/entities';
 import type { PlayerId } from '@/domain/model/ids';
 import type { ArmyColor, GameRules } from '@/domain/model/rules';
@@ -25,6 +26,7 @@ import {
 import { isAttackBlockedByRound, isFortifyBlockedByRound } from '@/domain/rules/turn-flow';
 import { AccountModal } from '@/presentation/components/account-modal';
 import { ModalManager } from '@/presentation/components/modals';
+import { OpsConsoleModal } from '@/presentation/components/ops-console-modal';
 import { OpsDashboardModal } from '@/presentation/components/ops-dashboard-modal';
 import { OrientationOverlay } from '@/presentation/components/orientation-overlay';
 import { subscribeLocale } from '@/presentation/i18n/locale';
@@ -45,6 +47,10 @@ export interface ActiveRoomHandle {
   readonly mode: 'online-host' | 'online-guest' | 'online-spectator' | 'local';
   readonly roomCode: string | null;
   readonly primarySession: ClientSession;
+  readonly canExecuteOperatorCommand?: boolean;
+  executeOperatorCommand?(
+    command: OperatorCommand
+  ): { readonly ok: boolean; readonly message?: string };
   /** In local hot-seat mode, resolves the ClientSession belonging to a specific human seat. */
   getSessionForSeat(seatId: PlayerId): ClientSession;
   dispose(): void;
@@ -116,6 +122,7 @@ export class AppController {
   private readonly modals: ModalManager;
   private readonly accountModal: AccountModal;
   private readonly opsDashboardModal: OpsDashboardModal;
+  private readonly opsConsoleModal: OpsConsoleModal;
   private readonly orientationOverlay: OrientationOverlay;
 
   private room: ActiveRoomHandle | null = null;
@@ -308,6 +315,18 @@ export class AppController {
       getActiveRoomCode: () => this.room?.roomCode ?? null,
     });
     this.opsDashboardModal = new OpsDashboardModal(root, deps.account);
+    this.opsConsoleModal = new OpsConsoleModal(root, deps.account, {
+      executeCommand: (cmd) => {
+        if (!this.room?.executeOperatorCommand) {
+          return {
+            ok: false,
+            message: 'Apenas o anfitrião da sala (ou partida local) pode executar comandos ADM.',
+          };
+        }
+        return this.room.executeOperatorCommand(cmd);
+      },
+      onToast: (msg, kind) => this.modals.showToast(msg, kind),
+    });
     let wasSignedIn = Boolean(deps.account.getState().profile);
     deps.account.subscribe((acct) => {
       const pendingFriends = acct.friends.filter(
@@ -315,6 +334,10 @@ export class AppController {
       ).length;
       this.lobbyView.setAccountState(acct, pendingFriends + acct.invites.length);
       this.hubView.setAccountState(acct);
+      this.gameView.setOperatorMode(acct.isOperator);
+      if (!acct.isOperator) {
+        this.opsConsoleModal.close();
+      }
 
       // Ensure password recovery links always show the login/reset screen.
       if (acct.passwordRecoveryPending && this.screen !== 'auth') {
@@ -371,6 +394,7 @@ export class AppController {
         const viewer = this.getViewerPlayer();
         if (viewer) this.modals.openObjective(viewer, { autoReveal: true });
       },
+      onOpenOperatorConsole: () => this.openOperatorConsole(),
       onOpenCards: () => {
         const view = this.getCurrentView();
         const viewer = this.getViewerPlayer();
@@ -498,6 +522,10 @@ export class AppController {
         target.blur();
         return;
       }
+      if (this.opsConsoleModal.isOpen()) {
+        this.opsConsoleModal.close();
+        return;
+      }
       if (this.accountModal.isOpen()) {
         this.accountModal.close();
         return;
@@ -518,6 +546,18 @@ export class AppController {
     }
 
     if (isTyping || !this.inGameScreen || e.altKey || e.metaKey) return;
+
+    if (e.key === 'F9' && this.deps.account.getState().isOperator) {
+      e.preventDefault();
+      if (this.opsConsoleModal.isOpen()) {
+        this.opsConsoleModal.close();
+      } else {
+        this.openOperatorConsole();
+      }
+      return;
+    }
+
+    if (this.opsConsoleModal.isOpen()) return;
 
     const modalKind = this.modals.getActiveModalKind();
     const key = e.key.toLowerCase();
@@ -1546,6 +1586,15 @@ export class AppController {
           );
           this.deps.audio.play('turn');
         }
+      } else if (event.type === 'OperatorArmiesAdded') {
+        const owner = view.players.find((p) => p.id === event.targetPlayerId);
+        this.mapRenderer?.playEffect({
+          type: 'reinforce',
+          territoryId: event.territoryId,
+          color: owner?.color ?? 'blue',
+        });
+      } else if (event.type === 'OperatorTurnSkipped') {
+        this.modals.showToast('🛡️ Moderação pulou a vez atual.', 'info');
       } else if (event.type === 'GameWon') {
         this.deps.audio.setMusicTrack('none');
         this.gameView.showPhaseOverlay('gameOver', '', 'blue');
@@ -1761,6 +1810,13 @@ export class AppController {
     );
     this.syncTurnTimerDisplay(view.turnDeadlineAt, view.rules.turnTimeLimitSec);
     this.modals.syncState(view, viewer, isMine, this.stats, isConnected);
+    if (this.opsConsoleModal.isOpen()) {
+      this.opsConsoleModal.syncView(
+        view,
+        this.selectedTerritoryId,
+        Boolean(this.room?.canExecuteOperatorCommand)
+      );
+    }
 
     if (this.mapMounted && this.mapRenderer) {
       this.mapRenderer.update(
@@ -1884,6 +1940,7 @@ export class AppController {
     this.syncTurnTimerDisplay(null, null);
     this.deps.audio.setMusicTrack('none');
     this.gameView.closePopovers();
+    this.opsConsoleModal.close();
     this.hasShownInitialObjective = false;
     this.lastPhaseSeen = null;
     this.detachRoom();
@@ -1905,6 +1962,7 @@ export class AppController {
   private handleSignedOut(): void {
     this.accountModal.close();
     this.opsDashboardModal.close();
+    this.opsConsoleModal.close();
     this.modals.closeIfOpen(true);
     this.dismissInvitePopup();
     this.gameView.closePopovers();
@@ -1921,6 +1979,17 @@ export class AppController {
     this.focusedContinentId = null;
     this.setScreen('auth');
     this.deps.updateGuard?.notifyLockStateChanged();
+  }
+
+  private openOperatorConsole(): void {
+    if (!this.inGameScreen || !this.deps.account.getState().isOperator) return;
+    const view = this.getCurrentView();
+    if (!view) return;
+    this.opsConsoleModal.open(
+      view,
+      this.selectedTerritoryId,
+      Boolean(this.room?.canExecuteOperatorCommand)
+    );
   }
 
   private triggerTitleAlert(): void {

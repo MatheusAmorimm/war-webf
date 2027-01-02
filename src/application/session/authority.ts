@@ -1,6 +1,7 @@
 import { CLASSIC_BOARD_INDEX } from '@/domain/board/classic-board';
 import type { BoardIndex } from '@/domain/board/types';
 import { applyCommand } from '@/domain/commands/apply-command';
+import { applyOperatorCommand, type OperatorCommand } from '@/domain/commands/operator-actions';
 import type { DomainEvent } from '@/domain/events/domain-event';
 import type { GameState } from '@/domain/model/entities';
 import type { RuleViolationCode } from '@/domain/model/errors';
@@ -110,6 +111,7 @@ export interface GameAuthorityOptions {
   readonly botStrategies?: Readonly<Record<BotDifficulty, BotStrategy>>;
   readonly disconnectGraceSec?: number;
   readonly botDelayMs?: number;
+  readonly canExecuteOperatorActions?: () => boolean;
 }
 
 export function getAutosaveStorageKey(roomCode: string): string {
@@ -126,6 +128,7 @@ export class GameAuthority {
   private readonly botStrategies: Readonly<Record<BotDifficulty, BotStrategy>>;
   private readonly disconnectGraceMs: number;
   private readonly botDelayMs: number;
+  private readonly canExecuteOperatorActions: (() => boolean) | undefined;
 
   private lobby: LobbyManagerState;
   private gameState: GameState | null = null;
@@ -159,6 +162,7 @@ export class GameAuthority {
     this.botStrategies = options.botStrategies ?? BOT_STRATEGIES;
     this.disconnectGraceMs = (options.disconnectGraceSec ?? DEFAULT_DISCONNECT_GRACE_SEC) * 1000;
     this.botDelayMs = options.botDelayMs ?? DEFAULT_BOT_DELAY_MS;
+    this.canExecuteOperatorActions = options.canExecuteOperatorActions;
     this.lobby = createLobbyState(this.roomCode, options.initialRules);
 
     this.unsubscribers.push(
@@ -205,6 +209,39 @@ export class GameAuthority {
 
   getGameState(): GameState | null {
     return this.gameState;
+  }
+
+  // Strictly local to host/local authority; never exposed over WebRTC ClientMessage protocol.
+  executeOperatorCommand(
+    command: OperatorCommand
+  ): { readonly ok: true } | { readonly ok: false; readonly message: string } {
+    if (!this.canExecuteOperatorActions?.()) {
+      return { ok: false, message: 'Acesso negado.' };
+    }
+    if (!this.gameState) {
+      return { ok: false, message: 'Nenhuma partida em andamento.' };
+    }
+    const prevVersion = this.gameState.version;
+    const res = applyOperatorCommand(this.gameState, command, this.boardIndex);
+    if (!res.ok) {
+      return { ok: false, message: res.error.details ?? res.error.code };
+    }
+
+    this.gameState = res.value.state;
+    this.eventBatches.push({
+      fromVersion: prevVersion,
+      toVersion: this.gameState.version,
+      events: res.value.events,
+    });
+    if (this.eventBatches.length > MAX_EVENT_LOG) {
+      this.eventBatches.shift();
+    }
+
+    this.refreshTurnDeadline();
+    this.broadcastEvents(prevVersion, this.gameState.version, res.value.events);
+    this.persistAutosave();
+    this.scheduleAutomation();
+    return { ok: true };
   }
 
   getPublicLobby() {

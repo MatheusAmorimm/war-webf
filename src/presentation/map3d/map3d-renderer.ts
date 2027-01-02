@@ -73,6 +73,7 @@ export class Map3DRenderer implements MapRendererPort {
   private setOceanQuality: ((quality: GraphicsQuality) => void) | null = null;
   private updateAmbientVehicles: ((elapsedSec: number) => void) | null = null;
   private updateAmbientParticles: ((elapsedSec: number) => void) | null = null;
+  private ambientVehiclesGroup: THREE.Group | null = null;
   private ambientParticlesGroup: THREE.Group | null = null;
   private particleBursts: ParticleBurstSystem | null = null;
   private oceanStartAt = 0;
@@ -124,8 +125,16 @@ export class Map3DRenderer implements MapRendererPort {
   private readonly onContextLost = (event: Event) => {
     event.preventDefault();
   };
+  private readonly onContextRestored = () => {
+    if (this.disposed) return;
+    if (this.renderer && this.graphicsQuality === 'quality') {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    this.labelsDirty = true;
+    this.requestRender();
+  };
   private readonly onVisibilityChange = () => {
-    if (!document.hidden && !this.disposed && !this.reducedMotion) {
+    if (!document.hidden && !this.disposed && this.graphicsQuality === 'quality') {
       this.requestRender();
     }
   };
@@ -169,6 +178,7 @@ export class Map3DRenderer implements MapRendererPort {
     renderer.domElement.style.position = 'relative';
     renderer.domElement.style.zIndex = '1';
     renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
     this.renderer = renderer;
 
     // Blurred snapshot canvas displayed behind the sharp focused continent during spotlight mode.
@@ -220,7 +230,9 @@ export class Map3DRenderer implements MapRendererPort {
     const seaRoutes = buildSeaRoutesLayer(meta, geo.bounds);
     const ambientVehicles = buildAmbientVehiclesLayer();
     const ambientParticles = buildAmbientParticlesLayer(geo.bounds);
+    ambientVehicles.group.visible = this.graphicsQuality === 'quality';
     ambientParticles.group.visible = this.graphicsQuality === 'quality';
+    this.ambientVehiclesGroup = ambientVehicles.group;
     this.ambientParticlesGroup = ambientParticles.group;
     decor.group.add(seaRoutes.group, ambientVehicles.group, ambientParticles.group);
     scene.add(decor.group);
@@ -496,6 +508,9 @@ export class Map3DRenderer implements MapRendererPort {
     this.graphicsQuality = quality;
     const isEco = quality === 'performance';
     this.setOceanQuality?.(quality);
+    if (this.ambientVehiclesGroup) {
+      this.ambientVehiclesGroup.visible = !isEco;
+    }
     if (this.ambientParticlesGroup) {
       this.ambientParticlesGroup.visible = !isEco;
     }
@@ -549,6 +564,7 @@ export class Map3DRenderer implements MapRendererPort {
     this.setOceanQuality = null;
     this.updateAmbientVehicles = null;
     this.updateAmbientParticles = null;
+    this.ambientVehiclesGroup = null;
     this.ambientParticlesGroup = null;
     this.pendingPointerMove = null;
     this.particleBursts?.dispose();
@@ -563,6 +579,7 @@ export class Map3DRenderer implements MapRendererPort {
       canvas.removeEventListener('pointerup', this.onPointerUp);
       canvas.removeEventListener('pointerleave', this.onPointerLeave);
       canvas.removeEventListener('webglcontextlost', this.onContextLost);
+      canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     }
 
     for (const eff of this.activeEffects) {
@@ -801,8 +818,9 @@ export class Map3DRenderer implements MapRendererPort {
     }
 
     const now = performance.now();
-    const oceanElapsedSec = this.reducedMotion ? 0 : (now - this.oceanStartAt) * 0.001;
     const isEco = this.graphicsQuality === 'performance';
+    // Respect OS reduced-motion only for camera blur; explicit Quality mode always animates ambient life.
+    const oceanElapsedSec = isEco ? 0 : (now - this.oceanStartAt) * 0.001;
     if (!isEco) {
       this.updateOcean?.(oceanElapsedSec, this.camera.position);
       this.updateAmbientVehicles?.(oceanElapsedSec);
@@ -993,12 +1011,7 @@ export class Map3DRenderer implements MapRendererPort {
 
     if (needsMoreFrames) {
       this.requestRender();
-    } else if (
-      !this.reducedMotion &&
-      this.graphicsQuality === 'quality' &&
-      !this.disposed &&
-      !document.hidden
-    ) {
+    } else if (this.graphicsQuality === 'quality' && !this.disposed && !document.hidden) {
       if (this.oceanIdleTimer === null) {
         this.oceanIdleTimer = window.setTimeout(() => {
           this.oceanIdleTimer = null;

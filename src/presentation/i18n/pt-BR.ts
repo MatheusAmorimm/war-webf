@@ -321,6 +321,14 @@ export function formatEventLog(event: VisibleEvent, view: PlayerView): string | 
       return isEn
         ? `Deck reshuffled (${event.cardCount} discarded cards).`
         : `Baralho reembaralhado (${event.cardCount} cartas do descarte).`;
+    case 'OperatorArmiesAdded':
+      return isEn
+        ? `🛡️ Moderation added +${event.amount} arm(ies) to ${terrName(event.territoryId)}.`
+        : `🛡️ Moderação adicionou +${event.amount} tropa(s) em ${terrName(event.territoryId)}.`;
+    case 'OperatorTurnSkipped':
+      return isEn
+        ? `🛡️ Moderation skipped ${playerName(event.skippedPlayerId)}'s turn.`
+        : `🛡️ Moderação pulou a vez de ${playerName(event.skippedPlayerId)}.`;
     case 'GameWon':
       return isEn
         ? `${playerName(event.winner.playerId)} won the match!`

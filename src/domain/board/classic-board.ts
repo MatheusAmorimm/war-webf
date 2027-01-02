@@ -16,7 +16,7 @@ const CONTINENTS: readonly ContinentDef[] = Object.freeze([
   Object.freeze({ id: 'oc', name: 'Oceania', bonus: 2 }),
 ]);
 
-// Canonical adjacency graph from docs/02-mapa-e-territorios.md (42 territories, 81 symmetric edges).
+// Canonical adjacency graph from docs/02-mapa-e-territorios.md (42 territories, 80 symmetric edges).
 const TERRITORIES: readonly TerritoryDef[] = Object.freeze([
   // América do Norte (9)
   freezeTerritory({
@@ -149,7 +149,7 @@ const TERRITORIES: readonly TerritoryDef[] = Object.freeze([
     id: 'argelia',
     name: 'Argélia',
     continent: 'af',
-    neighbors: ['brasil', 'franca', 'egito', 'congo', 'sudao'],
+    neighbors: ['brasil', 'franca', 'egito', 'congo'],
   }),
   freezeTerritory({
     id: 'egito',
@@ -167,7 +167,7 @@ const TERRITORIES: readonly TerritoryDef[] = Object.freeze([
     id: 'sudao',
     name: 'Sudão',
     continent: 'af',
-    neighbors: ['argelia', 'egito', 'congo', 'africasul', 'madagascar'],
+    neighbors: ['egito', 'congo', 'africasul', 'madagascar'],
   }),
   freezeTerritory({
     id: 'africasul',

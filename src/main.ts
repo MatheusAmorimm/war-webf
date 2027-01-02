@@ -120,6 +120,7 @@ function bootstrap(): void {
         clock,
         storage: sealedHostStorage,
         initialRules: rules,
+        canExecuteOperatorActions: () => account.getState().isOperator,
       });
 
       const primarySession = new ClientSession({
@@ -138,6 +139,8 @@ function bootstrap(): void {
         mode: 'online-host',
         roomCode,
         primarySession,
+        canExecuteOperatorCommand: true,
+        executeOperatorCommand: (cmd) => authority.executeOperatorCommand(cmd),
         getSessionForSeat: () => primarySession,
         dispose(): void {
           primarySession.dispose();
@@ -188,6 +191,7 @@ function bootstrap(): void {
           rng,
           clock,
           storage: sealedHostStorage,
+          canExecuteOperatorActions: () => account.getState().isOperator,
         },
         snapshot
       );
@@ -206,6 +210,8 @@ function bootstrap(): void {
         mode: 'online-host',
         roomCode,
         primarySession,
+        canExecuteOperatorCommand: true,
+        executeOperatorCommand: (cmd) => authority.executeOperatorCommand(cmd),
         getSessionForSeat: () => primarySession,
         dispose(): void {
           primarySession.dispose();
@@ -251,6 +257,7 @@ function bootstrap(): void {
         clock,
         initialRules: rules,
         botDelayMs: 420,
+        canExecuteOperatorActions: () => account.getState().isOperator,
       });
 
       const humanSessions = new Map<PlayerId, ClientSession>();
@@ -304,6 +311,8 @@ function bootstrap(): void {
         mode: 'local',
         roomCode: null,
         primarySession,
+        canExecuteOperatorCommand: true,
+        executeOperatorCommand: (cmd) => authority.executeOperatorCommand(cmd),
         getSessionForSeat: (seatId) => humanSessions.get(seatId) ?? fallbackSession,
         dispose(): void {
           for (const session of humanSessions.values()) {
