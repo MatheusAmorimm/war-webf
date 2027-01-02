@@ -19,9 +19,14 @@ import {
   getTotalContinentReinforcements,
   getTotalReinforcements,
 } from '@/domain/rules/reinforcement';
+import { getLocale } from '@/presentation/i18n/locale';
 import { FORTIFY_MODE_LABELS, PHASE_TITLES } from '@/presentation/i18n/pt-BR';
-import { getBrandMonogram } from '@/presentation/i18n/translations';
+import { getBrandMonogram, tr } from '@/presentation/i18n/translations';
 import { ARMY_PALETTE, CONTINENT_BORDER_COLORS } from '@/presentation/map/palette';
+import {
+  buildObjectivesCatalogGroups,
+  type ObjectiveDestroyStatus,
+} from '@/presentation/store/objectives-catalog-view';
 import { clearChildren, el } from '@/presentation/ui/dom';
 import {
   createAttackIcon,
@@ -141,15 +146,17 @@ export class GameView {
   private readonly drawerUnreadDot: HTMLElement;
   private readonly tabLogBtn: HTMLButtonElement;
   private readonly tabChatBtn: HTMLButtonElement;
+  private readonly tabObjectivesBtn: HTMLButtonElement;
   private readonly chatUnreadDot: HTMLElement;
   private readonly logList: HTMLElement;
   private readonly chatPane: HTMLElement;
+  private readonly objectivesPane: HTMLElement;
   private readonly chatMessages: HTMLElement;
   private readonly chatInput: HTMLInputElement;
   private readonly chatCountEl: HTMLElement;
 
   private readonly actions: GameViewActions;
-  private activeTab: 'log' | 'chat' = 'log';
+  private activeTab: 'log' | 'chat' | 'objectives' = 'log';
   private mobileDrawerOpen = false;
   private deployAmount = 1;
   private seenChatCount = 0;
@@ -163,6 +170,7 @@ export class GameView {
   private lastPlayersKey = '';
   private lastPoolsKey = '';
   private lastBonusCardKey = '';
+  private lastObjectivesKey = '';
 
   constructor(actions: GameViewActions) {
     this.actions = actions;
@@ -723,7 +731,8 @@ export class GameView {
     });
     this.tabLogBtn = el('button', {
       type: 'button',
-      className: 'flex-1 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold',
+      className:
+        'flex-1 px-1.5 py-1.5 rounded-lg bg-slate-800 text-white text-[11px] font-bold whitespace-nowrap cursor-pointer',
       text: '📜 Log',
       on: { click: () => this.switchTab('log') },
     });
@@ -731,15 +740,26 @@ export class GameView {
       'button',
       {
         type: 'button',
-        className: 'flex-1 py-1.5 rounded-lg bg-[#08121c] text-slate-400 text-xs font-bold',
+        className:
+          'flex-1 px-1.5 py-1.5 rounded-lg bg-[#08121c] text-slate-400 hover:text-slate-200 text-[11px] font-bold whitespace-nowrap cursor-pointer',
         on: { click: () => this.switchTab('chat') },
       },
       '💬 Chat',
       this.chatUnreadDot
     );
+    this.tabObjectivesBtn = el('button', {
+      type: 'button',
+      className:
+        'flex-1 px-1.5 py-1.5 rounded-lg bg-[#08121c] text-slate-400 hover:text-slate-200 text-[11px] font-bold whitespace-nowrap cursor-pointer',
+      text: '🎯 Objetivos',
+      on: { click: () => this.switchTab('objectives') },
+    });
 
     this.logList = el('div', {
       className: 'flex-1 min-w-0 overflow-y-auto overflow-x-hidden space-y-1 text-[11px] pr-1',
+    });
+    this.objectivesPane = el('div', {
+      className: 'hidden flex-1 min-w-0 overflow-y-auto overflow-x-hidden space-y-2.5 text-[11px] pr-1',
     });
     this.chatMessages = el('div', {
       className: 'flex-1 min-w-0 overflow-y-auto overflow-x-hidden space-y-1 text-[11px] pr-1 mb-2',
@@ -847,9 +867,16 @@ export class GameView {
       el(
         'div',
         { className: 'flex-1 flex flex-col min-h-0 p-3' },
-        el('div', { className: 'flex gap-1.5 mb-2 shrink-0' }, this.tabLogBtn, this.tabChatBtn),
+        el(
+          'div',
+          { className: 'flex gap-1 mb-2 shrink-0' },
+          this.tabLogBtn,
+          this.tabChatBtn,
+          this.tabObjectivesBtn
+        ),
         this.logList,
-        this.chatPane
+        this.chatPane,
+        this.objectivesPane
       )
     );
 
@@ -888,6 +915,14 @@ export class GameView {
     this.setMobileDrawerOpen(true);
     this.switchTab('chat');
     this.chatInput.focus();
+  }
+
+  openObjectivesTab(): void {
+    this.setMobileDrawerOpen(true);
+    if (this.lastView) {
+      this.renderObjectivesCatalog(this.lastView);
+    }
+    this.switchTab('objectives');
   }
 
   private toggleMobileDrawer(): void {
@@ -1021,6 +1056,8 @@ export class GameView {
     this.chatCountEl.textContent = `0/${MAX_CHAT_MESSAGE_LENGTH}`;
     this.chatCountEl.className = 'text-[10px] font-mono text-slate-500 text-right leading-none';
     this.seenChatCount = 0;
+    this.lastObjectivesKey = '';
+    this.switchTab('log');
     this.chatUnreadDot.classList.add('hidden');
     if (this.phaseOverlayTimer !== null) {
       window.clearTimeout(this.phaseOverlayTimer);
@@ -1257,6 +1294,13 @@ export class GameView {
     focusedContinentId: ContinentId | null = null
   ): void {
     this.lastView = view;
+    const objectivesKey = `${getLocale()}|${view.rules.victoryMode}|${view.players
+      .map((p) => `${p.color}:${p.alive ? 1 : 0}:${p.surrendered ? 1 : 0}`)
+      .join(',')}`;
+    if (objectivesKey !== this.lastObjectivesKey) {
+      this.lastObjectivesKey = objectivesKey;
+      this.renderObjectivesCatalog(view);
+    }
     const active = view.players[view.currentPlayerIndex];
     const activePal = ARMY_PALETTE[active?.color ?? 'blue'];
     const isAttackPhase = view.phase === 'attack';
@@ -1693,18 +1737,159 @@ export class GameView {
     }
   }
 
-  private switchTab(tab: 'log' | 'chat'): void {
+  private renderObjectivesCatalog(view: PlayerView): void {
+    clearChildren(this.objectivesPane);
+    const groups = buildObjectivesCatalogGroups(view);
+    const totalCount = groups.reduce((sum, g) => sum + g.items.length, 0);
+    const isDomination = view.rules.victoryMode === 'domination';
+
+    const statusBadgeMeta: Readonly<
+      Record<ObjectiveDestroyStatus, { readonly label: string; readonly className: string }>
+    > = {
+      active: {
+        label: tr('Em campo', 'In play'),
+        className: 'bg-emerald-950/90 border border-emerald-500/45 text-emerald-300',
+      },
+      eliminated: {
+        label: tr('Eliminado', 'Eliminated'),
+        className: 'bg-red-950/85 border border-red-500/40 text-red-300',
+      },
+      surrendered: {
+        label: tr('Rendeu-se', 'Surrendered'),
+        className: 'bg-amber-950/85 border border-amber-500/40 text-amber-200',
+      },
+      absent: {
+        label: tr('Fora da sala', 'Not in match'),
+        className: 'bg-slate-900 border border-slate-700 text-slate-400',
+      },
+    };
+
+    this.objectivesPane.append(
+      el(
+        'div',
+        {
+          className:
+            'rounded-lg bg-[#0a1826] border border-[#c4a259]/45 px-2.5 py-2 space-y-1',
+        },
+        el(
+          'div',
+          { className: 'flex items-center justify-between gap-2' },
+          el('span', {
+            className: 'text-[10px] font-black uppercase tracking-wider text-[#edd26f]',
+            text: tr('Todos os Objetivos', 'All Objectives'),
+          }),
+          el('span', {
+            className:
+              'px-1.5 py-0.5 rounded-full bg-[#c4a259]/20 border border-[#c4a259]/45 text-[9px] font-bold text-[#edd26f]',
+            text: String(totalCount),
+          })
+        ),
+        el('div', {
+          className: 'text-[10px] text-slate-300 leading-snug',
+          text: isDomination
+            ? tr(
+                'Modo ativo: Dominação Total. Os objetivos secretos abaixo ficam listados como referência.',
+                'Active mode: Total Domination. Secret objectives below are listed for reference.'
+              )
+            : tr(
+                'Modo ativo: Objetivo Secreto. As missões individuais permanecem confidenciais.',
+                'Active mode: Secret Objective. Individual missions remain confidential.'
+              ),
+        })
+      )
+    );
+
+    for (const group of groups) {
+      const groupEl = el(
+        'div',
+        { className: 'space-y-1' },
+        el(
+          'div',
+          { className: 'flex items-baseline justify-between gap-2 pt-1' },
+          el('span', {
+            className: 'text-[10px] font-black uppercase tracking-wider text-[#edd26f]',
+            text: group.title,
+          }),
+          el('span', {
+            className: 'text-[9px] font-mono text-slate-400 shrink-0',
+            text: String(group.items.length),
+          })
+        ),
+        el('div', {
+          className: 'text-[9px] text-slate-400 leading-tight',
+          text: group.subtitle,
+        })
+      );
+
+      for (const item of group.items) {
+        const pal = item.targetColor ? ARMY_PALETTE[item.targetColor] : null;
+        const badge = item.destroyStatus ? statusBadgeMeta[item.destroyStatus] : null;
+        const isDimmed = item.destroyStatus === 'absent';
+
+        groupEl.append(
+          el(
+            'div',
+            {
+              className: `rounded-lg bg-[#08121c] border border-slate-800/85 px-2.5 py-1.5 space-y-1 ${
+                isDimmed ? 'opacity-55' : ''
+              }`,
+            },
+            pal || badge
+              ? el(
+                  'div',
+                  { className: 'flex items-center justify-between gap-1.5' },
+                  pal
+                    ? el(
+                        'div',
+                        { className: 'flex items-center gap-1.5 min-w-0' },
+                        el('span', {
+                          className: 'w-2.5 h-2.5 rounded-full border border-white/50 shrink-0',
+                          style: { backgroundColor: pal.fill },
+                        }),
+                        el('span', {
+                          className: 'text-[10px] font-bold truncate',
+                          style: { color: pal.emblem },
+                          text: `${pal.empire} (${pal.emperor})`,
+                        })
+                      )
+                    : el('span'),
+                  badge
+                    ? el('span', {
+                        className: `shrink-0 px-1.5 py-0.5 rounded text-[8px] font-bold leading-none ${badge.className}`,
+                        text: badge.label,
+                      })
+                    : null
+                )
+              : null,
+            el('div', {
+              className: 'text-[10.5px] text-slate-200 leading-snug break-words',
+              text: item.text,
+            })
+          )
+        );
+      }
+
+      this.objectivesPane.append(groupEl);
+    }
+  }
+
+  private switchTab(tab: 'log' | 'chat' | 'objectives'): void {
     this.activeTab = tab;
     this.logList.classList.toggle('hidden', tab !== 'log');
     this.chatPane.classList.toggle('hidden', tab !== 'chat');
+    this.objectivesPane.classList.toggle('hidden', tab !== 'objectives');
     this.tabLogBtn.className =
       tab === 'log'
-        ? 'flex-1 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold'
-        : 'flex-1 py-1.5 rounded-lg bg-[#08121c] text-slate-400 text-xs font-bold';
+        ? 'flex-1 px-1.5 py-1.5 rounded-lg bg-slate-800 text-white text-[11px] font-bold whitespace-nowrap cursor-pointer'
+        : 'flex-1 px-1.5 py-1.5 rounded-lg bg-[#08121c] text-slate-400 hover:text-slate-200 text-[11px] font-bold whitespace-nowrap cursor-pointer';
     this.tabChatBtn.className =
       tab === 'chat'
-        ? 'flex-1 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold'
-        : 'flex-1 py-1.5 rounded-lg bg-[#08121c] text-slate-400 text-xs font-bold';
+        ? 'flex-1 px-1.5 py-1.5 rounded-lg bg-slate-800 text-white text-[11px] font-bold whitespace-nowrap cursor-pointer'
+        : 'flex-1 px-1.5 py-1.5 rounded-lg bg-[#08121c] text-slate-400 hover:text-slate-200 text-[11px] font-bold whitespace-nowrap cursor-pointer';
+    this.tabObjectivesBtn.className =
+      tab === 'objectives'
+        ? 'flex-1 px-1.5 py-1.5 rounded-lg bg-[#c4a259]/25 border border-[#c4a259]/55 text-[#edd26f] text-[11px] font-bold whitespace-nowrap cursor-pointer'
+        : 'flex-1 px-1.5 py-1.5 rounded-lg bg-[#08121c] text-slate-400 hover:text-slate-200 text-[11px] font-bold whitespace-nowrap cursor-pointer';
     if (tab === 'chat') {
       this.chatUnreadDot.classList.add('hidden');
       this.chatMessages.scrollTop = this.chatMessages.scrollHeight;

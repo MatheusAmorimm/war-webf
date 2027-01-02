@@ -1,7 +1,7 @@
 import type { ClientCommandIntent, PlayerPublicView, PlayerView, VisibleEvent } from '@/application/protocol/messages';
 import { CLASSIC_BOARD_INDEX } from '@/domain/board/classic-board';
 import type { TerritoryId } from '@/domain/board/types';
-import type { CardId } from '@/domain/model/ids';
+import type { CardId, PlayerId } from '@/domain/model/ids';
 import { getNextTradeBonus, getUpcomingTradeBonuses, isValidCardSet } from '@/domain/rules/cards';
 import { getMovableArmies } from '@/domain/rules/fortify';
 import {
@@ -27,11 +27,46 @@ export interface CombatContext {
 type AttackResolvedEvent = Extract<VisibleEvent, { readonly type: 'AttackResolved' }>;
 
 export interface ModalActions {
-  sendCommand(command: ClientCommandIntent): void;
+  sendCommand(command: ClientCommandIntent): boolean;
   onCloseCombat(): void;
   onExitToLobby(): void;
   onCloseInitialObjective?(): void;
+  onOpenAllObjectives?(): void;
   onFortifySubmitted?(): void;
+}
+
+const AWAITING_COMMAND_TIMEOUT_MS = 4_500;
+
+export function isCombatCloseBlocked(params: {
+  readonly activeModal: string;
+  readonly isMyTurn: boolean;
+  readonly isConnected: boolean;
+  readonly view: PlayerView | null;
+}): boolean {
+  return (
+    params.activeModal === 'combat' &&
+    params.isMyTurn &&
+    params.isConnected &&
+    params.view?.phase === 'attack' &&
+    Boolean(params.view.pendingOccupation)
+  );
+}
+
+export function shouldAutoCloseCombat(params: {
+  readonly ctx: CombatContext | null;
+  readonly view: PlayerView;
+  readonly viewerId: PlayerId | null;
+  readonly isMyTurn: boolean;
+  readonly isRollingDice: boolean;
+}): boolean {
+  const { ctx, view, viewerId, isMyTurn, isRollingDice } = params;
+  if (!ctx || isRollingDice) return false;
+  if (!isMyTurn || view.phase !== 'attack') return true;
+  if (!view.pendingOccupation) {
+    if (view.territories[ctx.from].ownerId !== viewerId) return true;
+    if (view.territories[ctx.to].ownerId === viewerId) return true;
+  }
+  return false;
 }
 
 export class ModalManager {
@@ -57,6 +92,10 @@ export class ModalManager {
   private lastView: PlayerView | null = null;
   private lastViewer: PlayerPublicView | null = null;
   private lastIsMyTurn = false;
+  private lastConnected = true;
+  private awaitingCommand: 'attack' | 'occupy' | null = null;
+  private awaitingCommandTimer: number | null = null;
+  private lastCombatVersion = -1;
   private lastStats: MatchStatsMap = new Map();
   private lastModalSyncKey = '';
 
@@ -91,7 +130,15 @@ export class ModalManager {
 
   close(force = false): void {
     if (!force && this.activeModal === 'victory') return;
-    if (!force && this.activeModal === 'combat' && this.lastView?.pendingOccupation) {
+    if (
+      !force &&
+      isCombatCloseBlocked({
+        activeModal: this.activeModal,
+        isMyTurn: this.lastIsMyTurn,
+        isConnected: this.lastConnected,
+        view: this.lastView,
+      })
+    ) {
       this.showToast('Confirme quantas tropas mover para o território conquistado!', 'warn');
       return;
     }
@@ -99,8 +146,10 @@ export class ModalManager {
     const wasGameStartObjective = this.activeModal === 'objective' && this.objectiveIsGameStart;
     if (wasCombat) {
       this.clearCombatReveal();
+      this.clearAwaitingCommand();
       this.combatCtx = null;
       this.combatHistory = [];
+      this.lastCombatVersion = -1;
     }
     if (wasGameStartObjective) {
       this.objectiveIsGameStart = false;
@@ -108,6 +157,7 @@ export class ModalManager {
     // Reset modal state & clear overlay BEFORE firing callbacks so callbacks that open
     // another modal (e.g. openVictory() on gameOver) are never wiped out right afterward.
     this.activeModal = 'none';
+    this.lastModalSyncKey = '';
     this.modalOverlay.classList.add('hidden');
     clearChildren(this.modalOverlay);
     if (wasCombat) {
@@ -172,13 +222,49 @@ export class ModalManager {
     this.preRollArmies = null;
   }
 
+  private clearAwaitingCommand(): void {
+    if (this.awaitingCommandTimer !== null) {
+      window.clearTimeout(this.awaitingCommandTimer);
+      this.awaitingCommandTimer = null;
+    }
+    this.awaitingCommand = null;
+  }
+
+  private startAwaitingCommand(kind: 'attack' | 'occupy'): void {
+    this.clearAwaitingCommand();
+    this.awaitingCommand = kind;
+    this.awaitingCommandTimer = window.setTimeout(() => {
+      this.awaitingCommandTimer = null;
+      if (this.awaitingCommand === null) return;
+      this.awaitingCommand = null;
+      this.showToast('Sem resposta do anfitrião. Verifique sua conexão ou tente novamente.', 'warn');
+      if (this.activeModal === 'combat') {
+        this.renderCombat();
+      }
+    }, AWAITING_COMMAND_TIMEOUT_MS);
+    if (this.activeModal === 'combat') {
+      this.renderCombat();
+    }
+  }
+
+  notifyCommandRejected(): void {
+    if (this.awaitingCommand === null) return;
+    this.clearAwaitingCommand();
+    if (this.activeModal === 'combat') {
+      this.renderCombat();
+    }
+  }
+
   openCombat(from: TerritoryId, to: TerritoryId, view: PlayerView, isMyTurn: boolean): void {
     this.clearCombatReveal();
+    this.clearAwaitingCommand();
     this.lastView = view;
     this.lastIsMyTurn = isMyTurn;
     this.combatCtx = { from, to };
     this.combatHistory = [];
     this.lastCombatRollCount = 0;
+    this.lastCombatVersion = view.version;
+    this.lastModalSyncKey = '';
     this.activeModal = 'combat';
     this.modalNeedsEntrance = true;
     this.renderCombat();
@@ -199,6 +285,7 @@ export class ModalManager {
       }
     }
     if (lastAdded && this.activeModal === 'combat') {
+      this.clearAwaitingCommand();
       const ctx = this.combatCtx;
       if (ctx && this.lastView) {
         // Hold troop counters at pre-impact values during the 3D dice roll suspense
@@ -218,16 +305,21 @@ export class ModalManager {
         Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
       const revealDelayMs = hasGameWon ? (reducedMotion ? 80 : 650) : reducedMotion ? 120 : 1020;
       this.combatRevealTimer = window.setTimeout(() => {
-        this.combatRevealTimer = null;
-        this.isRollingDice = false;
-        this.preRollArmies = null;
-        this.justRevealedRoll = true;
-        if (this.lastView?.winner && this.activeModal !== 'victory') {
-          this.openVictory(this.lastView, this.lastStats);
-          return;
-        }
-        if (this.activeModal === 'combat') {
-          this.renderCombat();
+        try {
+          this.combatRevealTimer = null;
+          this.isRollingDice = false;
+          this.preRollArmies = null;
+          this.justRevealedRoll = true;
+          if (this.lastView?.winner && this.activeModal !== 'victory') {
+            this.openVictory(this.lastView, this.lastStats);
+            return;
+          }
+          if (this.activeModal === 'combat') {
+            this.renderCombat();
+          }
+        } catch {
+          this.isRollingDice = false;
+          this.preRollArmies = null;
         }
       }, revealDelayMs);
     }
@@ -430,11 +522,23 @@ export class ModalManager {
     return true;
   }
 
-  syncState(view: PlayerView, viewer: PlayerPublicView | null, isMyTurn: boolean, stats: MatchStatsMap): void {
+  syncState(
+    view: PlayerView,
+    viewer: PlayerPublicView | null,
+    isMyTurn: boolean,
+    stats: MatchStatsMap,
+    isConnected = true
+  ): void {
     this.lastView = view;
     this.lastViewer = viewer;
     this.lastIsMyTurn = isMyTurn;
+    this.lastConnected = isConnected;
     this.lastStats = stats;
+
+    if (this.activeModal === 'combat' && view.version !== this.lastCombatVersion) {
+      this.lastCombatVersion = view.version;
+      this.clearAwaitingCommand();
+    }
 
     // Wait for dramatic 3D dice roll to finish before swapping to victory or occupation.
     if (this.activeModal === 'combat' && this.isRollingDice) {
@@ -446,12 +550,28 @@ export class ModalManager {
       return;
     }
 
-    if (isMyTurn && view.pendingOccupation && this.activeModal !== 'combat') {
-      this.combatCtx = { from: view.pendingOccupation.from, to: view.pendingOccupation.to };
-      this.activeModal = 'combat';
+    if (
+      this.activeModal === 'combat' &&
+      shouldAutoCloseCombat({
+        ctx: this.combatCtx,
+        view,
+        viewerId: viewer?.id ?? null,
+        isMyTurn,
+        isRollingDice: this.isRollingDice,
+      })
+    ) {
+      this.close(true);
+      return;
     }
 
-    const syncKey = `${view.version}|${isMyTurn}|${view.tradeCount}|${viewer?.hand?.map((c) => c.id).join(',') ?? ''}|${view.pendingOccupation ? `${view.pendingOccupation.from}:${view.pendingOccupation.to}` : 'none'}`;
+    if (isMyTurn && view.phase === 'attack' && view.pendingOccupation && this.activeModal !== 'combat') {
+      this.combatCtx = { from: view.pendingOccupation.from, to: view.pendingOccupation.to };
+      this.activeModal = 'combat';
+      this.lastCombatVersion = view.version;
+      this.lastModalSyncKey = '';
+    }
+
+    const syncKey = `${view.version}|${isMyTurn}|${isConnected}|${view.tradeCount}|${viewer?.hand?.map((c) => c.id).join(',') ?? ''}|${view.pendingOccupation ? `${view.pendingOccupation.from}:${view.pendingOccupation.to}` : 'none'}`;
     if (syncKey === this.lastModalSyncKey) return;
     this.lastModalSyncKey = syncKey;
 
@@ -580,6 +700,7 @@ export class ModalManager {
       text: String(sliderValue),
     });
 
+    const isBusyCommand = this.awaitingCommand !== null;
     const controlsSection = pending
       ? el(
           'div',
@@ -608,21 +729,37 @@ export class ModalManager {
           ),
           el('button', {
             type: 'button',
-            className: 'btn-tactical-sheen w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm',
-            text: 'Confirmar Ocupação',
+            disabled: !this.lastConnected || !this.lastIsMyTurn || isBusyCommand,
+            className: 'btn-tactical-sheen w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-sm',
+            text: this.awaitingCommand === 'occupy' ? 'Confirmando…' : 'Confirmar Ocupação',
             on: {
               click: () => {
+                if (this.awaitingCommand !== null) return;
                 this.clearCombatReveal();
-                this.actions.sendCommand({ type: 'Occupy', amount: sliderValue });
-                this.combatCtx = null;
-                this.combatHistory = [];
-                this.activeModal = 'none';
-                this.modalOverlay.classList.add('hidden');
-                clearChildren(this.modalOverlay);
-                this.actions.onCloseCombat();
+                const prevVersion = view.version;
+                const sent = this.actions.sendCommand({ type: 'Occupy', amount: sliderValue });
+                if (sent === false) return;
+                // Local loopback resolves synchronously and clears pendingOccupation before returning.
+                if (this.activeModal !== 'combat' || !this.lastView?.pendingOccupation) {
+                  if (this.activeModal === 'combat') {
+                    this.close(true);
+                  }
+                  return;
+                }
+                if (this.lastView.version === prevVersion) {
+                  this.startAwaitingCommand('occupy');
+                }
               },
             },
-          })
+          }),
+          !this.lastConnected
+            ? el('button', {
+                type: 'button',
+                className: 'w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition',
+                text: 'Fechar painel',
+                on: { click: () => this.close() },
+              })
+            : null
         )
       : el(
           'div',
@@ -634,19 +771,35 @@ export class ModalManager {
               const defDice = Math.min(3, defState.armies, dice);
               return el('button', {
                 type: 'button',
-                disabled: !this.lastIsMyTurn || dice > maxDice || this.isRollingDice,
+                disabled:
+                  !this.lastIsMyTurn ||
+                  !this.lastConnected ||
+                  dice > maxDice ||
+                  this.isRollingDice ||
+                  isBusyCommand,
                 className:
                   'btn-tactical-sheen py-2.5 rounded-xl bg-gradient-to-b from-red-600 to-red-800 hover:from-red-500 hover:to-red-700 disabled:opacity-35 border border-red-400/40 text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-red-950/60 transition',
-                text: `🎲 ${dice}×${defDice}`,
+                text: this.awaitingCommand === 'attack' ? 'Rolando…' : `🎲 ${dice}×${defDice}`,
                 title: `Ataque ${dice} dado(s) vs Defesa ${defDice} dado(s)`,
                 on: {
-                  click: () =>
-                    this.actions.sendCommand({
+                  click: () => {
+                    if (this.awaitingCommand !== null || this.isRollingDice) return;
+                    const prevVersion = view.version;
+                    const sent = this.actions.sendCommand({
                       type: 'Attack',
                       from: ctx.from,
                       to: ctx.to,
                       diceCount: dice,
-                    }),
+                    });
+                    if (sent === false) return;
+                    if (
+                      this.activeModal === 'combat' &&
+                      !this.isRollingDice &&
+                      this.lastView?.version === prevVersion
+                    ) {
+                      this.startAwaitingCommand('attack');
+                    }
+                  },
                 },
               });
             })
@@ -674,13 +827,27 @@ export class ModalManager {
           )
         : null;
 
+    const allowHeaderClose =
+      !this.isRollingDice && (!pending || !this.lastConnected || !this.lastIsMyTurn);
+    const disconnectBanner = !this.lastConnected
+      ? el('div', {
+          className:
+            'rounded-lg bg-amber-950/75 border border-amber-400/65 px-3 py-2 text-center text-[11px] font-bold text-amber-200',
+          text: '📡 Conexão perdida com o anfitrião — aguarde a reconexão ou feche este painel.',
+        })
+      : null;
+
     const card = el(
       'div',
-      { className: 'tex-gunmetal w-full max-w-md rounded-2xl border border-[#c4a259]/50 overflow-hidden shadow-2xl' },
-      this.buildHeader('COMBATE TÁTICO', !pending && !this.isRollingDice),
+      {
+        className:
+          'tex-gunmetal w-full max-w-md max-h-[92dvh] flex flex-col rounded-2xl border border-[#c4a259]/50 overflow-hidden shadow-2xl',
+      },
+      this.buildHeader('COMBATE TÁTICO', allowHeaderClose),
       el(
         'div',
-        { className: 'p-5 space-y-4' },
+        { className: 'p-5 space-y-4 overflow-y-auto' },
+        disconnectBanner,
         el(
           'div',
           { className: 'grid grid-cols-2 gap-3 text-center' },
@@ -1229,6 +1396,20 @@ export class ModalManager {
                 },
               })
             ),
+        !this.objectiveIsGameStart && this.actions.onOpenAllObjectives
+          ? el('button', {
+              type: 'button',
+              className:
+                'w-full py-2 rounded-xl bg-[#c4a259]/15 hover:bg-[#c4a259]/25 border border-[#c4a259]/45 text-[#edd26f] text-xs font-semibold cursor-pointer transition',
+              text: tr('📋 Ver todos os objetivos do jogo', '📋 View all game objectives'),
+              on: {
+                click: () => {
+                  this.close();
+                  this.actions.onOpenAllObjectives?.();
+                },
+              },
+            })
+          : null,
         el('button', {
           type: 'button',
           className: closeClass,

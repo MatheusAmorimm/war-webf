@@ -394,5 +394,129 @@ describe('GameAuthority & ClientSession integration (M2)', () => {
     expect(hostView.players.find((p) => p.id === hostId)?.objective).not.toBeNull();
     third.dispose();
   });
+
+  it('resets per-seat seq counter on reconnect so fresh ClientSession commands are not silently dropped', () => {
+    const { network, clock, guestStorage, authority, host, guest } = createSetup(99);
+    host.startGame();
+
+    const state0 = authority.getGameState()!;
+    const activeId = state0.players[state0.currentPlayerIndex]!.id;
+    const isGuestActive = guest.getSnapshot().seatId === activeId;
+    const activeClient = isGuestActive ? guest : host;
+    const activeStorage = isGuestActive ? guestStorage : new MemoryStorage();
+    const activeName = isGuestActive ? 'Beto' : 'Ana';
+    const activeColor = isGuestActive ? 'red' : 'blue';
+
+    const getOwnedReinforceTarget = () => {
+      const s = authority.getGameState()!;
+      return getOwnedTerritories(activeId, s.territories, CLASSIC_BOARD_INDEX).find(
+        (tid) =>
+          getAvailableForTerritory(
+            s.reinforcements,
+            CLASSIC_BOARD_INDEX.territoriesById[tid].continent
+          ) > 0
+      )!;
+    };
+
+    // Execute 3 commands so host tracks lastSeqBySeat === 3.
+    activeClient.sendCommand({ type: 'PlaceArmies', territoryId: getOwnedReinforceTarget(), amount: 1 });
+    activeClient.sendCommand({ type: 'PlaceArmies', territoryId: getOwnedReinforceTarget(), amount: 1 });
+    activeClient.sendCommand({ type: 'PlaceArmies', territoryId: getOwnedReinforceTarget(), amount: 1 });
+    const versionBeforeDrop = authority.getGameState()!.version;
+    expect(versionBeforeDrop).toBe(3);
+
+    // Simulate reload / Hub reconnect: new ClientSession starts at seq = 0 and sends seq = 1.
+    activeClient.dispose();
+    const reconnected = new ClientSession({
+      roomCode: 'ABC123',
+      playerName: activeName,
+      preferredColor: activeColor,
+      transport: network.connectClient('conn_active_reconnected'),
+      clock,
+      storage: activeStorage,
+      rng: new SeededRng(555),
+    });
+    expect(reconnected.getSnapshot().seatId).toBe(activeId);
+
+    reconnected.sendCommand({ type: 'PlaceArmies', territoryId: getOwnedReinforceTarget(), amount: 1 });
+    expect(authority.getGameState()!.version).toBe(versionBeforeDrop + 1);
+    reconnected.dispose();
+  });
+
+  it('executes commands immediately after in-place requestReconnect()', () => {
+    const clock = new FakeClock();
+    const network = createLoopbackNetwork();
+    const hostStorage = new MemoryStorage();
+    const guestStorage = new MemoryStorage();
+    const authority = new GameAuthority({
+      roomCode: 'REC123',
+      transport: network.host,
+      rng: new SeededRng(101),
+      clock,
+      storage: new MemoryStorage(),
+      botDelayMs: 100,
+    });
+
+    const host = new ClientSession({
+      roomCode: 'REC123',
+      playerName: 'Ana',
+      preferredColor: 'blue',
+      transport: network.connectClient('conn_rec_host'),
+      clock,
+      storage: hostStorage,
+      rng: new SeededRng(102),
+    });
+
+    let statusCb: ((status: 'connecting' | 'open' | 'closed' | 'error') => void) | null = null;
+    const innerGuestTransport = network.connectClient('conn_rec_guest');
+    const reconnectableTransport = {
+      send: (msg: unknown) => innerGuestTransport.send(msg),
+      onMessage: (cb: (raw: unknown) => void) => innerGuestTransport.onMessage(cb),
+      onStatusChange: (cb: (status: 'connecting' | 'open' | 'closed' | 'error') => void) => {
+        statusCb = cb;
+        return innerGuestTransport.onStatusChange(cb);
+      },
+      reconnect: () => {
+        statusCb?.('connecting');
+        statusCb?.('open');
+      },
+      close: () => innerGuestTransport.close(),
+    };
+
+    const guest = new ClientSession({
+      roomCode: 'REC123',
+      playerName: 'Beto',
+      preferredColor: 'red',
+      transport: reconnectableTransport,
+      clock,
+      storage: guestStorage,
+      rng: new SeededRng(103),
+    });
+
+    host.startGame();
+    const state = authority.getGameState()!;
+    const activeId = state.players[state.currentPlayerIndex]!.id;
+    if (guest.getSnapshot().seatId === activeId) {
+      guest.requestReconnect();
+      expect(guest.getSnapshot().status).toBe('open');
+      const target = getOwnedTerritories(activeId, state.territories, CLASSIC_BOARD_INDEX).find(
+        (tid) =>
+          getAvailableForTerritory(
+            state.reinforcements,
+            CLASSIC_BOARD_INDEX.territoriesById[tid].continent
+          ) > 0
+      )!;
+      guest.sendCommand({ type: 'PlaceArmies', territoryId: target, amount: 1 });
+      expect(authority.getGameState()!.version).toBe(1);
+    } else {
+      guest.requestReconnect();
+      expect(guest.getSnapshot().status).toBe('open');
+      expect(guest.getSnapshot().seatId).not.toBeNull();
+    }
+
+    guest.dispose();
+    host.dispose();
+    authority.dispose();
+  });
 });
 

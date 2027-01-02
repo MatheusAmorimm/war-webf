@@ -582,6 +582,9 @@ export class GameAuthority {
     }
     this.connToSeat.set(connId, seatId);
     this.seatToConn.set(seatId, connId);
+    // Reset per-seat idempotency/rate-limit counters so a reconnecting ClientSession starting at seq=0 isn't silently dropped.
+    this.lastSeqBySeat.delete(seatId);
+    this.cmdTimestamps.delete(seatId);
     this.lobby = updateSeatConnection(this.lobby, seatId, true, this.clock.now());
     if (!this.lobby.started && existing.name !== incomingName && !isBlockedName(incomingName)) {
       this.lobby = updateSeatName(this.lobby, seatId, incomingName);

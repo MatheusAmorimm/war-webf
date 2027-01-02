@@ -5,6 +5,7 @@ import type { AudioPort, SoundEffect } from '@/application/ports/audio-port';
 import type { GraphicsQuality, MapRendererPort } from '@/application/ports/map-renderer-port';
 import type { PwaPort } from '@/application/ports/pwa-port';
 import type { StoragePort } from '@/application/ports/storage-port';
+import type { TransportStatus } from '@/application/ports/transport-port';
 import type { UpdateGuardPort } from '@/application/ports/update-guard-port';
 import type { ClientCommandIntent, PlayerView, VisibleEvent } from '@/application/protocol/messages';
 import { parseAuthCallbackFromUrl } from '@/application/security/auth-recovery';
@@ -145,6 +146,8 @@ export class AppController {
   private graphicsQuality: GraphicsQuality = 'quality';
   private updateBannerEl: HTMLElement | null = null;
   private reconnectBannerEl: HTMLElement | null = null;
+  private reconnectBannerTextEl: HTMLElement | null = null;
+  private reconnectBannerBtnEl: HTMLButtonElement | null = null;
   private invitePopupEl: HTMLElement | null = null;
   private activeInvitePopupId: string | null = null;
   private inviteIdsSeeded = false;
@@ -177,6 +180,7 @@ export class AppController {
         this.refreshGameUI();
       },
       onExitToLobby: () => this.exitToLobby(),
+      onOpenAllObjectives: () => this.gameView.openObjectivesTab(),
       onCloseInitialObjective: () => {
         const view = this.getCurrentView();
         const active = view?.players[view.currentPlayerIndex];
@@ -216,6 +220,7 @@ export class AppController {
       },
       onOpenAccountTab: (tab) => this.accountModal.open(tab),
       onResumeSaved: (code) => {
+        this.lobbyView.showMenu();
         this.setScreen('lobby');
         void this.handleResumeSaved(code);
       },
@@ -225,6 +230,7 @@ export class AppController {
         this.modals.showToast(tr('Partida salva descartada.', 'Saved match discarded.'), 'info');
       },
       onReconnectGuest: (room) => {
+        this.lobbyView.showMenu();
         this.setScreen('lobby');
         void this.handleJoinOnline({
           roomCode: room.roomCode,
@@ -923,28 +929,46 @@ export class AppController {
     this.updateBannerEl = null;
   }
 
-  private showReconnectBanner(): void {
-    if (this.reconnectBannerEl) return;
+  private showReconnectBanner(status: TransportStatus = 'connecting'): void {
+    const isLost = status === 'error' || status === 'closed';
+    const message = isLost
+      ? '⚠️ Conexão perdida com o anfitrião.'
+      : '📡 Reconectando à sala…';
+    const buttonLabel = isLost ? 'Reconectar agora' : 'Forçar reconexão';
+
+    if (this.reconnectBannerEl && this.reconnectBannerTextEl && this.reconnectBannerBtnEl) {
+      this.reconnectBannerTextEl.textContent = message;
+      this.reconnectBannerBtnEl.textContent = buttonLabel;
+      return;
+    }
+
+    const textEl = el('div', {
+      className: 'text-xs font-extrabold text-amber-200',
+      text: message,
+    });
+    const btnEl = el('button', {
+      type: 'button',
+      className:
+        'px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer shrink-0 transition',
+      text: buttonLabel,
+      on: {
+        click: () => {
+          this.room?.primarySession.requestReconnect();
+          this.modals.showToast('🔄 Tentando reconectar à sala…', 'info');
+        },
+      },
+    });
     const banner = el(
       'div',
       {
         className:
           'fixed top-16 left-1/2 -translate-x-1/2 z-[95] rounded-xl border border-amber-400/75 bg-[#0b1824]/95 px-4 py-2.5 shadow-2xl backdrop-blur-md flex items-center gap-3',
       },
-      el('div', {
-        className: 'text-xs font-extrabold text-amber-200',
-        text: '📡 Conexão perdida — reconectando à sala…',
-      }),
-      el('button', {
-        type: 'button',
-        className:
-          'px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer shrink-0 transition',
-        text: 'Reconectar agora',
-        on: {
-          click: () => this.room?.primarySession.requestReconnect(),
-        },
-      })
+      textEl,
+      btnEl
     );
+    this.reconnectBannerTextEl = textEl;
+    this.reconnectBannerBtnEl = btnEl;
     this.reconnectBannerEl = banner;
     this.root.appendChild(banner);
   }
@@ -953,6 +977,8 @@ export class AppController {
     if (!this.reconnectBannerEl) return false;
     this.reconnectBannerEl.remove();
     this.reconnectBannerEl = null;
+    this.reconnectBannerTextEl = null;
+    this.reconnectBannerBtnEl = null;
     return true;
   }
 
@@ -1039,6 +1065,7 @@ export class AppController {
     }
     this.dismissInvitesForRoom(params.roomCode);
     this.lobbyView.setBusy(true);
+    this.modals.showToast(`Conectando à sala ${params.roomCode}…`, 'info');
     try {
       const handle = await this.deps.joinOnlineRoom({
         roomCode: params.roomCode,
@@ -1135,7 +1162,7 @@ export class AppController {
   private handleSessionUpdate(snap: ClientSessionSnapshot): void {
     if (this.inGameScreen && this.room && this.room.mode !== 'local') {
       if (snap.status !== 'open') {
-        this.showReconnectBanner();
+        this.showReconnectBanner(snap.status);
       } else if (this.hideReconnectBanner()) {
         this.modals.showToast('✅ Reconectado à partida!', 'success');
       }
@@ -1165,6 +1192,7 @@ export class AppController {
       const errKey = `${snap.lastError.code}:${snap.lastError.message}`;
       if (errKey !== this.lastErrorSeen) {
         this.lastErrorSeen = errKey;
+        this.modals.notifyCommandRejected();
         const friendly =
           snap.lastError.code === 'TRANSPORT_ERROR'
             ? formatTransportError(snap.lastError.message)
@@ -1566,16 +1594,25 @@ export class AppController {
     return active.id === this.room.primarySession.getSnapshot().seatId;
   }
 
-  private sendActiveCommand(command: ClientCommandIntent): void {
+  private sendActiveCommand(command: ClientCommandIntent): boolean {
     const room = this.room;
     const view = this.getCurrentView();
-    if (!room || !view) return;
+    if (!room || !view) return false;
     const active = view.players[view.currentPlayerIndex];
     const session =
       room.mode === 'local' && active?.kind === 'human'
         ? room.getSessionForSeat(active.id)
         : room.primarySession;
+    if (room.mode !== 'local') {
+      const status = session.getSnapshot().status;
+      if (status !== 'open') {
+        this.modals.showToast('Conexão perdida com o anfitrião — tentando reconectar…', 'warn');
+        this.showReconnectBanner(status);
+        return false;
+      }
+    }
     session.sendCommand(command);
+    return true;
   }
 
   private handleTerritoryClick(territoryId: TerritoryId, shiftKey: boolean): void {
@@ -1703,6 +1740,7 @@ export class AppController {
 
     const viewer = this.getViewerPlayer();
     const isMine = this.isMyTurn(view);
+    const isConnected = this.room?.mode === 'local' || snap.status === 'open';
 
     this.gameView.renderState(
       view,
@@ -1713,7 +1751,7 @@ export class AppController {
       this.focusedContinentId
     );
     this.syncTurnTimerDisplay(view.turnDeadlineAt, view.rules.turnTimeLimitSec);
-    this.modals.syncState(view, viewer, isMine, this.stats);
+    this.modals.syncState(view, viewer, isMine, this.stats, isConnected);
 
     if (this.mapMounted && this.mapRenderer) {
       this.mapRenderer.update(

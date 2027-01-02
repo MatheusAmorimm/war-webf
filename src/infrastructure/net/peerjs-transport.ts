@@ -15,7 +15,8 @@ const CLIENT_INITIAL_RETRY_DELAYS_MS = [1_200, 2_000, 3_000] as const; // up to 
 const CLIENT_MIDGAME_RETRY_DELAYS_MS = [
   1_200, 2_000, 3_000, 5_000, 7_000, 10_000, 10_000, 10_000,
 ] as const; // up to 9 attempts after a live drop
-const CLIENT_OPEN_TIMEOUT_MS = 7_000;
+export const CLIENT_OPEN_TIMEOUT_MS = 12_000;
+export const PEER_SIGNALING_OPEN_TIMEOUT_MS = 10_000;
 
 const RECOVERABLE_PEER_ERRORS = new Set([
   'network',
@@ -43,8 +44,9 @@ export class PeerJsHostTransport implements AuthorityTransportPort {
     try {
       this.peer.reconnect();
     } catch {
-      this.scheduleReconnect();
+      // Fall through to schedule a retry timer.
     }
+    this.scheduleReconnect();
   };
 
   private readonly onVisibilityChange = () => {
@@ -140,6 +142,14 @@ export class PeerJsHostTransport implements AuthorityTransportPort {
 
   private attachConnection(conn: DataConnection): void {
     const connId = conn.peer;
+    const prev = this.connections.get(connId);
+    if (prev && prev !== conn) {
+      try {
+        prev.close();
+      } catch {
+        // Ignore close errors on superseded connections.
+      }
+    }
     this.connections.set(connId, conn);
 
     conn.on('data', (data) => {
@@ -214,6 +224,7 @@ export class PeerJsClientTransport implements ClientTransportPort {
   private retryCount = 0;
   private retryTimer: number | null = null;
   private openTimeoutTimer: number | null = null;
+  private signalingTimeoutTimer: number | null = null;
   private readonly messageHandlers = new Set<(raw: unknown) => void>();
   private readonly statusHandlers = new Set<(status: TransportStatus, detail?: string) => void>();
 
@@ -249,13 +260,22 @@ export class PeerJsClientTransport implements ClientTransportPort {
   }
 
   private createClientPeer(): Peer {
+    this.clearSignalingTimer();
     const peer = new Peer({
       pingInterval: SIGNALING_PING_INTERVAL_MS,
       config: { iceServers: [...this.iceServers] },
     });
 
+    if (typeof window !== 'undefined') {
+      this.signalingTimeoutTimer = window.setTimeout(() => {
+        if (this.closed || this.peer !== peer || peer.open) return;
+        this.scheduleRetryOrFail('network');
+      }, PEER_SIGNALING_OPEN_TIMEOUT_MS);
+    }
+
     peer.on('open', () => {
       if (this.closed || this.peer !== peer) return;
+      this.clearSignalingTimer();
       if (!this.conn?.open) {
         this.connectToHost();
       }
@@ -311,26 +331,42 @@ export class PeerJsClientTransport implements ClientTransportPort {
     }
   }
 
+  private clearSignalingTimer(): void {
+    if (this.signalingTimeoutTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.signalingTimeoutTimer);
+      this.signalingTimeoutTimer = null;
+    }
+  }
+
   private clearTimers(): void {
     this.clearOpenTimer();
     this.clearRetryTimer();
+    this.clearSignalingTimer();
+  }
+
+  private recreateClientPeer(): void {
+    if (this.conn) {
+      try {
+        this.conn.close();
+      } catch {
+        // Ignore close errors while tearing down stale connection.
+      }
+      this.conn = null;
+    }
+    try {
+      this.peer.destroy();
+    } catch {
+      // Ignore destroy errors on wedged Peer instances.
+    }
+    this.peer = this.createClientPeer();
   }
 
   private connectToHost(): void {
     if (this.closed) return;
     this.clearOpenTimer();
 
-    if (this.peer.destroyed) {
-      this.peer = this.createClientPeer();
-      return;
-    }
-    if (this.peer.disconnected) {
-      try {
-        this.peer.reconnect();
-      } catch {
-        this.scheduleRetryOrFail('network');
-        return;
-      }
+    if (this.peer.destroyed || this.peer.disconnected || !this.peer.open) {
+      this.recreateClientPeer();
       return;
     }
 
@@ -413,21 +449,7 @@ export class PeerJsClientTransport implements ClientTransportPort {
     this.clearTimers();
     this.retryCount = 0;
     this.setStatus('connecting');
-    if (this.peer.destroyed) {
-      this.peer = this.createClientPeer();
-      return;
-    }
-    if (this.peer.disconnected) {
-      try {
-        this.peer.reconnect();
-        return;
-      } catch {
-        this.peer.destroy();
-        this.peer = this.createClientPeer();
-        return;
-      }
-    }
-    this.connectToHost();
+    this.recreateClientPeer();
   }
 
   private setStatus(status: TransportStatus, detail?: string): void {

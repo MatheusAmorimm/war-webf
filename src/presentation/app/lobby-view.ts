@@ -583,15 +583,17 @@ export class LobbyView {
             { className: 'flex items-center gap-2' },
             el('button', {
               type: 'button',
+              disabled: this.busy,
               className:
-                'px-4 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] text-slate-950 font-extrabold text-xs cursor-pointer transition',
-              text: 'Retomar Partida',
+                'px-4 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-60 disabled:cursor-wait text-slate-950 font-extrabold text-xs cursor-pointer transition',
+              text: this.busy ? 'Retomando…' : 'Retomar Partida',
               on: { click: () => this.actions.onResumeSaved(code) },
             }),
             el('button', {
               type: 'button',
+              disabled: this.busy,
               className:
-                'px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer transition',
+                'px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-slate-200 font-bold text-xs cursor-pointer transition',
               text: tr('Descartar', 'Dismiss'),
               on: { click: () => this.actions.onDismissSavedHost() },
             })
@@ -618,15 +620,17 @@ export class LobbyView {
             { className: 'flex items-center gap-2' },
             el('button', {
               type: 'button',
+              disabled: this.busy,
               className:
-                'px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs cursor-pointer transition',
-              text: 'Reconectar',
+                'px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-60 disabled:cursor-wait text-slate-950 font-extrabold text-xs cursor-pointer transition',
+              text: this.busy ? 'Reconectando…' : 'Reconectar',
               on: { click: () => this.actions.onReconnectGuest(guestRoom) },
             }),
             el('button', {
               type: 'button',
+              disabled: this.busy,
               className:
-                'px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer transition',
+                'px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-slate-200 font-bold text-xs cursor-pointer transition',
               text: 'Descartar',
               on: { click: () => this.actions.onDismissGuestReconnect() },
             })
