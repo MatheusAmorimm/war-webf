@@ -327,7 +327,7 @@ export class GameView {
       'div',
       {
         className:
-          'tex-gunmetal hidden absolute top-full right-0 mt-2 z-40 w-60 rounded-xl border border-[#c4a259]/55 p-3.5 shadow-2xl space-y-3',
+          'tex-gunmetal hidden fixed z-[60] w-60 max-w-[calc(100vw-16px)] rounded-xl border border-[#c4a259]/55 p-3.5 shadow-2xl space-y-3',
       },
       el('div', {
         className: 'text-[10px] font-black uppercase tracking-[0.18em] text-[#edd26f] border-b border-slate-700/80 pb-1.5',
@@ -360,13 +360,21 @@ export class GameView {
     this.audioPanelBtn = el('button', {
       type: 'button',
       className:
-        'px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs transition',
+        'px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs transition cursor-pointer',
       title: 'Volume de música e efeitos',
+      attrs: { 'aria-label': 'Volume de música e efeitos', 'aria-expanded': 'false' },
       text: '🎚️',
       on: {
         click: (e) => {
           e.stopPropagation();
-          this.audioPopover.classList.toggle('hidden');
+          const opening = this.audioPopover.classList.contains('hidden');
+          if (opening) {
+            this.audioPopover.classList.remove('hidden');
+            this.positionAudioPopover();
+            this.audioPanelBtn.setAttribute('aria-expanded', 'true');
+          } else {
+            this.closePopovers();
+          }
         },
       },
     });
@@ -375,15 +383,27 @@ export class GameView {
       'div',
       { className: 'relative flex items-center gap-1' },
       this.audioPanelBtn,
-      this.muteBtn,
-      this.audioPopover
+      this.muteBtn
     );
 
     document.addEventListener('pointerdown', (e) => {
       if (this.audioPopover.classList.contains('hidden')) return;
-      if (e.target instanceof Node && audioWrapper.contains(e.target)) return;
-      this.audioPopover.classList.add('hidden');
+      if (
+        e.target instanceof Node &&
+        (this.audioPopover.contains(e.target) || this.audioPanelBtn.contains(e.target))
+      ) {
+        return;
+      }
+      this.closePopovers();
     });
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', () => {
+        if (!this.audioPopover.classList.contains('hidden')) {
+          this.positionAudioPopover();
+        }
+      });
+    }
 
     this.drawerUnreadDot = el('span', {
       className:
@@ -886,6 +906,12 @@ export class GameView {
         'hidden pointer-events-none fixed inset-0 z-[45] flex items-center justify-center bg-[#040a12]/65 backdrop-blur-md p-4',
     });
 
+    this.headerEl.addEventListener('scroll', () => {
+      if (!this.audioPopover.classList.contains('hidden')) {
+        this.positionAudioPopover();
+      }
+    });
+
     this.element = el(
       'div',
       { className: 'h-full w-full flex flex-col overflow-hidden bg-[#060f18]' },
@@ -897,6 +923,7 @@ export class GameView {
         this.sidebarBackdropEl,
         this.sidebarEl
       ),
+      this.audioPopover,
       this.phaseOverlayEl
     );
 
@@ -978,8 +1005,17 @@ export class GameView {
     this.sfxValEl.textContent = `${sfxPct}%`;
   }
 
+  private positionAudioPopover(): void {
+    const rect = this.audioPanelBtn.getBoundingClientRect();
+    const top = Math.round(rect.bottom + 8);
+    const right = Math.max(8, Math.round(window.innerWidth - rect.right));
+    this.audioPopover.style.top = `${top}px`;
+    this.audioPopover.style.right = `${right}px`;
+  }
+
   closePopovers(): void {
     this.audioPopover.classList.add('hidden');
+    this.audioPanelBtn.setAttribute('aria-expanded', 'false');
   }
 
   setColorblindMode(enabled: boolean): void {

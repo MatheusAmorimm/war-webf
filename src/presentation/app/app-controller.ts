@@ -403,10 +403,16 @@ export class AppController {
       onResetCamera: () => this.mapRenderer?.resetCamera(),
       onToggleMute: () => this.toggleGlobalMute(),
       onChangeMusicVolume: (volume) => {
+        if (volume > 0 && this.deps.audio.isMuted()) {
+          this.setGlobalMuted(false);
+        }
         this.deps.audio.setMusicVolume(volume);
         this.deps.storage.setItem(MUSIC_VOL_PREF_KEY, String(volume));
       },
       onChangeSfxVolume: (volume) => {
+        if (volume > 0 && this.deps.audio.isMuted()) {
+          this.setGlobalMuted(false);
+        }
         this.deps.audio.setSfxVolume(volume);
         this.deps.storage.setItem(SFX_VOL_PREF_KEY, String(volume));
       },
@@ -687,12 +693,15 @@ export class AppController {
     }
   }
 
+  private setGlobalMuted(muted: boolean): void {
+    this.deps.audio.setMuted(muted);
+    this.gameView.setMuted(muted);
+    this.hubView.setMuted(muted);
+    this.lobbyView.setMuted(muted);
+  }
+
   private toggleGlobalMute(): void {
-    const next = !this.deps.audio.isMuted();
-    this.deps.audio.setMuted(next);
-    this.gameView.setMuted(next);
-    this.hubView.setMuted(next);
-    this.lobbyView.setMuted(next);
+    this.setGlobalMuted(!this.deps.audio.isMuted());
   }
 
   private async handleRespondFriendRequest(friendshipId: string, accept: boolean): Promise<void> {

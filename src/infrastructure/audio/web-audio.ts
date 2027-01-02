@@ -182,11 +182,18 @@ export class WebAudioAdapter implements AudioPort {
     return this.musicVolume;
   }
 
+  private applySfxGain(): void {
+    if (!this.sfxGain) return;
+    const target = this.muted ? 0 : this.sfxVolume;
+    if (this.ctx) {
+      this.sfxGain.gain.setValueAtTime(target, this.ctx.currentTime);
+    }
+    this.sfxGain.gain.value = target;
+  }
+
   setSfxVolume(volume: number): void {
     this.sfxVolume = clamp01(volume);
-    if (this.sfxGain) {
-      this.sfxGain.gain.value = this.muted ? 0 : this.sfxVolume;
-    }
+    this.applySfxGain();
   }
 
   getSfxVolume(): number {
@@ -195,9 +202,7 @@ export class WebAudioAdapter implements AudioPort {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.sfxGain) {
-      this.sfxGain.gain.value = muted ? 0 : this.sfxVolume;
-    }
+    this.applySfxGain();
     if (muted) {
       this.clearCrossfade();
       this.stopAllMusicImmediately();
