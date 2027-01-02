@@ -7,6 +7,7 @@ import type { PwaPort } from '@/application/ports/pwa-port';
 import type { StoragePort } from '@/application/ports/storage-port';
 import type { UpdateGuardPort } from '@/application/ports/update-guard-port';
 import type { ClientCommandIntent, PlayerView, VisibleEvent } from '@/application/protocol/messages';
+import { parseAuthCallbackFromUrl } from '@/application/security/auth-recovery';
 import type { ClientSession, ClientSessionSnapshot } from '@/application/session/client-session';
 import { CLASSIC_BOARD_INDEX } from '@/domain/board/classic-board';
 import type { ContinentId, TerritoryId } from '@/domain/board/types';
@@ -308,6 +309,11 @@ export class AppController {
       ).length;
       this.lobbyView.setAccountState(acct, pendingFriends + acct.invites.length);
       this.hubView.setAccountState(acct);
+
+      // Ensure password recovery links always show the login/reset screen.
+      if (acct.passwordRecoveryPending && this.screen !== 'auth') {
+        this.setScreen('auth');
+      }
 
       // Immediate redirect to Login if user signs out or session expires (no reload required).
       if (wasSignedIn && !acct.profile && acct.ready && this.screen !== 'auth') {
@@ -801,17 +807,15 @@ export class AppController {
     this.syncPresence();
     window.addEventListener('pagehide', () => this.deps.account.clearPresence());
 
-    // Security: capture ?room=XXXXXX in memory, check email confirmation notice, and immediately strip URL query/hash.
-    const params = new URLSearchParams(window.location.search);
-    const roomParam = params.get('room')?.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-    const confirmedEmailFromLink = /type=signup/i.test(window.location.hash);
+    // Security: capture ?room=XXXXXX / auth callbacks in memory and immediately strip URL query/hash.
+    const callback = parseAuthCallbackFromUrl(window.location.search, window.location.hash);
     if (window.location.search || window.location.hash) {
       window.history.replaceState(null, '', window.location.pathname);
     }
-    if (roomParam && roomParam.length === 6) {
-      this.pendingInviteRoomCode = roomParam;
+    if (callback.roomCode) {
+      this.pendingInviteRoomCode = callback.roomCode;
     }
-    if (confirmedEmailFromLink) {
+    if (callback.confirmedEmail) {
       this.modals.showToast(
         tr(
           '✅ E-mail confirmado! Faça login com sua senha para entrar.',
@@ -822,7 +826,27 @@ export class AppController {
     }
 
     // Security: always require explicit sign-in (or Guest click) on app boot; never auto-redirect to Hub.
-    void this.deps.account.init();
+    void this.deps.account.init().then(async () => {
+      if (callback.recoveryToken) {
+        const res = await this.deps.account.beginPasswordRecovery(callback.recoveryToken);
+        if (!res.ok) {
+          this.authView.showRecoveryError(
+            res.error ??
+              tr(
+                'Link de recuperação inválido ou expirado. Solicite um novo e-mail.',
+                'Invalid or expired recovery link. Request a new email.'
+              )
+          );
+        }
+      } else if (callback.recoveryErrorCode === 'expired_or_invalid') {
+        this.authView.showRecoveryError(
+          tr(
+            'Link de recuperação inválido ou expirado. Solicite um novo e-mail.',
+            'Invalid or expired recovery link. Request a new email.'
+          )
+        );
+      }
+    });
 
     this.deps.updateGuard?.start({
       isLocked: () => this.isUpdateLocked(),

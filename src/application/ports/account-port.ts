@@ -1,6 +1,7 @@
 import type { AchievementId } from '@/application/account/achievements';
 import type { ArmyColor, VictoryMode } from '@/domain/model/rules';
 import type { AvatarPresetId } from '@/application/account/avatars';
+import type { PasswordRecoveryToken } from '@/application/security/auth-recovery';
 
 export interface AccountProfile {
   readonly id: string;
@@ -169,6 +170,7 @@ export interface AccountState {
   readonly supabaseConfigured: boolean;
   readonly ready: boolean;
   readonly profile: AccountProfile | null;
+  readonly passwordRecoveryPending: boolean;
   readonly isOperator: boolean;
   readonly history: readonly MatchHistoryEntry[];
   readonly achievements: readonly UnlockedAchievement[];
@@ -195,6 +197,14 @@ export interface AccountPort {
     displayName: string;
   }): Promise<ActionResult>;
   signIn(params: { email: string; password: string }): Promise<ActionResult>;
+  requestPasswordReset(params: { email: string }): Promise<ActionResult>;
+  beginPasswordRecovery(token: PasswordRecoveryToken): Promise<ActionResult>;
+  completePasswordRecovery(params: { newPassword: string }): Promise<ActionResult>;
+  cancelPasswordRecovery(): Promise<void>;
+  changePassword(params: {
+    currentPassword: string;
+    newPassword: string;
+  }): Promise<ActionResult>;
   signOut(): Promise<void>;
   updateProfile(params: {
     displayName: string;

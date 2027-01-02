@@ -4,6 +4,7 @@ import {
   type AchievementId,
 } from '@/application/account/achievements';
 import { isBlockedName } from '@/application/security/content-moderation';
+import type { PasswordRecoveryToken } from '@/application/security/auth-recovery';
 import { validatePassword } from '@/application/security/password-policy';
 import type {
   AccountPort,
@@ -29,6 +30,7 @@ import {
 import { LocalAccountStore } from './local-account-store';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TIMEOUT_MSG = 'Tempo limite excedido (10s). Verifique sua conexão e tente novamente.';
 
 function isValidUuid(id: string): boolean {
@@ -156,6 +158,19 @@ function translateAuthError(message: string): string {
   }
   if (lower.includes('error sending confirmation')) {
     return 'Erro ao enviar e-mail de confirmação. Verifique a configuração SMTP (Resend) no Supabase.';
+  }
+  if (lower.includes('new password should be different') || lower.includes('same_password')) {
+    return 'A nova senha precisa ser diferente da senha atual.';
+  }
+  if (
+    lower.includes('otp_expired') ||
+    lower.includes('token has expired') ||
+    lower.includes('invalid claim')
+  ) {
+    return 'Link de recuperação inválido ou expirado. Solicite um novo e-mail.';
+  }
+  if (lower.includes('error sending recovery')) {
+    return 'Erro ao enviar e-mail de recuperação. Verifique a configuração SMTP no Supabase.';
   }
   if (lower.includes('duplicate key') || lower.includes('unique')) return 'Este nome de usuário já está em uso.';
   return message;
@@ -322,6 +337,7 @@ export class SupabaseAccountAdapter implements AccountPort {
 
   private client: SupabaseClient | null = null;
   private authUser: User | null = null;
+  private recoveryMode = false;
   private socialPollTimer: number | null = null;
   private presenceTimer: number | null = null;
   private lastPresenceKey = '';
@@ -347,6 +363,7 @@ export class SupabaseAccountAdapter implements AccountPort {
       supabaseConfigured: this.configured,
       ready: false,
       profile: null,
+      passwordRecoveryPending: false,
       isOperator: false,
       history: this.localStore.getHistory(),
       achievements: this.localStore.getAchievements(),
@@ -411,6 +428,10 @@ export class SupabaseAccountAdapter implements AccountPort {
     });
 
     client.auth.onAuthStateChange((_event, session) => {
+      if (this.recoveryMode || _event === 'PASSWORD_RECOVERY') {
+        this.authUser = session?.user ?? null;
+        return;
+      }
       const nextUser = session?.user ?? null;
       const changed = nextUser?.id !== this.authUser?.id;
       this.authUser = nextUser;
@@ -802,6 +823,205 @@ export class SupabaseAccountAdapter implements AccountPort {
       return { ok: true };
     } catch (err) {
       return { ok: false, error: safeErrorText(err, 'Não foi possível entrar. Tente novamente.') };
+    }
+  }
+
+  async requestPasswordReset(params: { email: string }): Promise<ActionResult> {
+    const cleanEmail = params.email.trim();
+    if (!SIMPLE_EMAIL_REGEX.test(cleanEmail)) {
+      return { ok: false, error: 'Informe um e-mail válido.' };
+    }
+    const client = await this.ensureClient();
+    if (!client) return { ok: false, error: 'Supabase não configurado.' };
+
+    try {
+      const { error } = await withTimeout(
+        typeof window !== 'undefined'
+          ? client.auth.resetPasswordForEmail(cleanEmail, {
+              redirectTo: window.location.origin,
+            })
+          : client.auth.resetPasswordForEmail(cleanEmail),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+      if (error) {
+        return { ok: false, error: translateAuthError(error.message) };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: safeErrorText(err, 'Não foi possível enviar o e-mail de recuperação.'),
+      };
+    }
+  }
+
+  async beginPasswordRecovery(token: PasswordRecoveryToken): Promise<ActionResult> {
+    const client = await this.ensureClient();
+    if (!client) return { ok: false, error: 'Supabase não configurado.' };
+
+    // Must be set before SDK calls so onAuthStateChange never logs the user into the Hub.
+    this.recoveryMode = true;
+    try {
+      const res =
+        token.kind === 'session_tokens'
+          ? await withTimeout(
+              client.auth.setSession({
+                access_token: token.accessToken,
+                refresh_token: token.refreshToken,
+              }),
+              DEFAULT_REQUEST_TIMEOUT_MS,
+              TIMEOUT_MSG
+            )
+          : await withTimeout(
+              client.auth.verifyOtp({
+                token_hash: token.tokenHash,
+                type: 'recovery',
+              }),
+              DEFAULT_REQUEST_TIMEOUT_MS,
+              TIMEOUT_MSG
+            );
+
+      if (res.error || !res.data.user) {
+        this.recoveryMode = false;
+        this.authUser = null;
+        this.emit({ passwordRecoveryPending: false });
+        return {
+          ok: false,
+          error: 'Link de recuperação inválido ou expirado. Solicite um novo e-mail.',
+        };
+      }
+
+      this.authUser = res.data.user;
+      this.emit({ passwordRecoveryPending: true, profile: null });
+      return { ok: true };
+    } catch (err) {
+      this.recoveryMode = false;
+      this.authUser = null;
+      this.emit({ passwordRecoveryPending: false });
+      return {
+        ok: false,
+        error: safeErrorText(
+          err,
+          'Link de recuperação inválido ou expirado. Solicite um novo e-mail.'
+        ),
+      };
+    }
+  }
+
+  async completePasswordRecovery(params: { newPassword: string }): Promise<ActionResult> {
+    if (!validatePassword(params.newPassword).valid) {
+      return {
+        ok: false,
+        error: 'A senha precisa ter 8+ caracteres, maiúscula, minúscula, número e símbolo.',
+      };
+    }
+    const client = await this.ensureClient();
+    if (!client || !this.recoveryMode || !this.authUser) {
+      return {
+        ok: false,
+        error: 'Sessão de recuperação expirada. Solicite um novo link.',
+      };
+    }
+
+    try {
+      const { error } = await withTimeout(
+        client.auth.updateUser({ password: params.newPassword }),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+      if (error) {
+        return { ok: false, error: translateAuthError(error.message) };
+      }
+
+      try {
+        await client.auth.signOut();
+      } catch {
+        // Ignore signOut cleanup errors after successful password change.
+      }
+      this.recoveryMode = false;
+      this.authUser = null;
+      this.emit({ passwordRecoveryPending: false, profile: null });
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: safeErrorText(err, 'Não foi possível redefinir a senha. Tente novamente.'),
+      };
+    }
+  }
+
+  async cancelPasswordRecovery(): Promise<void> {
+    this.recoveryMode = false;
+    this.authUser = null;
+    if (this.client) {
+      try {
+        await this.client.auth.signOut();
+      } catch {
+        // Ignore signOut cleanup errors when cancelling recovery.
+      }
+    }
+    this.emit({ passwordRecoveryPending: false, profile: null });
+  }
+
+  async changePassword(params: {
+    currentPassword: string;
+    newPassword: string;
+  }): Promise<ActionResult> {
+    const client = await this.ensureClient();
+    const user = this.authUser;
+    if (!client || !user) {
+      return { ok: false, error: 'Faça login para alterar sua senha.' };
+    }
+    if (!user.email) {
+      return {
+        ok: false,
+        error: 'Sua conta não possui e-mail associado para troca de senha.',
+      };
+    }
+    if (params.currentPassword.length === 0) {
+      return { ok: false, error: 'Informe sua senha atual.' };
+    }
+    if (!validatePassword(params.newPassword).valid) {
+      return {
+        ok: false,
+        error: 'A nova senha precisa ter 8+ caracteres, maiúscula, minúscula, número e símbolo.',
+      };
+    }
+    if (params.newPassword === params.currentPassword) {
+      return { ok: false, error: 'A nova senha precisa ser diferente da senha atual.' };
+    }
+
+    try {
+      const verifyRes = await withTimeout(
+        client.auth.signInWithPassword({
+          email: user.email,
+          password: params.currentPassword,
+        }),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+      if (verifyRes.error) {
+        const lower = verifyRes.error.message.toLowerCase();
+        return {
+          ok: false,
+          error: lower.includes('invalid login credentials')
+            ? 'Senha atual incorreta.'
+            : translateAuthError(verifyRes.error.message),
+        };
+      }
+
+      const updateRes = await withTimeout(
+        client.auth.updateUser({ password: params.newPassword }),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        TIMEOUT_MSG
+      );
+      if (updateRes.error) {
+        return { ok: false, error: translateAuthError(updateRes.error.message) };
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: safeErrorText(err, 'Não foi possível alterar a senha.') };
     }
   }
 

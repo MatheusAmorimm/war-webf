@@ -41,7 +41,8 @@ export class AuthView {
   private readonly account: AccountPort;
   private readonly actions: AuthViewActions;
 
-  private mode: 'login' | 'signup' = 'login';
+  private mode: 'login' | 'signup' | 'forgot' | 'reset' = 'login';
+  private lastEmail = '';
   private busy = false;
   private feedback: { text: string; kind: 'error' | 'success' } | null = null;
 
@@ -204,7 +205,20 @@ export class AuthView {
       mainContent
     );
 
-    account.subscribe(() => this.render());
+    account.subscribe((next) => {
+      if (next.passwordRecoveryPending) {
+        this.mode = 'reset';
+      } else if (this.mode === 'reset') {
+        this.mode = 'login';
+      }
+      this.render();
+    });
+  }
+
+  showRecoveryError(message: string): void {
+    this.mode = 'forgot';
+    this.feedback = { text: message, kind: 'error' };
+    this.render();
   }
 
   refreshLocale(): void {
@@ -300,6 +314,261 @@ export class AuthView {
       return;
     }
 
+    if (this.mode === 'forgot') {
+      this.cardHeaderKicker.textContent = tr('Recuperação de Acesso', 'Access Recovery');
+      this.cardHeaderTitle.textContent = tr('Esqueci Minha Senha', 'Forgot Password');
+
+      const honeypot = createHoneypotField();
+      const submitGuard = createSubmitGuard(500, 1200);
+      const emailInput = el('input', {
+        type: 'email',
+        value: this.lastEmail,
+        attrs: { required: '', autocomplete: 'email' },
+        placeholder: tr('voce@exemplo.com', 'you@example.com'),
+        className: inputStyle,
+        on: {
+          input: () => {
+            this.lastEmail = emailInput.value;
+          },
+        },
+      });
+      const submitBtn = el('button', {
+        type: 'submit',
+        disabled: this.busy,
+        className:
+          'btn-tactical-sheen w-full py-3 rounded-xl bg-gradient-to-r from-[#edd26f] to-[#c4a259] hover:brightness-110 disabled:opacity-50 text-slate-950 font-black text-sm shadow-lg cursor-pointer transition',
+        text: this.busy
+          ? tr('Enviando...', 'Sending...')
+          : tr('Enviar Link de Recuperação →', 'Send Recovery Link →'),
+      });
+      const form = el(
+        'form',
+        {
+          className: 'space-y-3.5',
+          on: {
+            submit: (e) => {
+              e.preventDefault();
+              if (this.busy) return;
+              if (honeypot.isTripped()) {
+                this.account.reportSecurityTrap('ui_honeypot');
+                this.feedback = {
+                  text: tr('Submissão bloqueada por segurança.', 'Submission blocked for security.'),
+                  kind: 'error',
+                };
+                this.render();
+                return;
+              }
+              if (!submitGuard.canSubmit()) {
+                this.account.reportSecurityTrap('bot_submit_burst');
+                this.feedback = {
+                  text: tr(
+                    'Aguarde um instante antes de tentar novamente.',
+                    'Please wait a moment before trying again.'
+                  ),
+                  kind: 'error',
+                };
+                this.render();
+                return;
+              }
+              submitGuard.markSubmitted();
+              this.lastEmail = emailInput.value;
+              this.busy = true;
+              this.feedback = null;
+              void this.account
+                .requestPasswordReset({ email: emailInput.value })
+                .then((res) => {
+                  this.busy = false;
+                  this.feedback = res.ok
+                    ? {
+                        text: tr(
+                          'Se o e-mail estiver cadastrado, enviaremos um link para redefinir sua senha. Confira também a caixa de spam.',
+                          'If this email is registered, we will send a password reset link shortly. Check your spam folder too.'
+                        ),
+                        kind: 'success',
+                      }
+                    : {
+                        text:
+                          res.error ??
+                          tr(
+                            'Não foi possível enviar o link agora.',
+                            'Could not send recovery link right now.'
+                          ),
+                        kind: 'error',
+                      };
+                  this.render();
+                });
+              this.render();
+            },
+          },
+        },
+        honeypot.element,
+        el('p', {
+          className: 'text-xs text-slate-300 leading-relaxed',
+          text: tr(
+            'Informe o e-mail da sua conta. Se estiver cadastrado, enviaremos um link seguro para você criar uma nova senha.',
+            'Enter your account email. If registered, we will send a secure link to create a new password.'
+          ),
+        }),
+        el(
+          'label',
+          { className: 'block space-y-1' },
+          el('span', {
+            className: 'text-[11px] font-semibold text-slate-300',
+            text: tr('E-mail', 'Email'),
+          }),
+          emailInput
+        ),
+        submitBtn
+      );
+      const backBtn = el('button', {
+        type: 'button',
+        className:
+          'w-full py-2.5 rounded-xl bg-[#091522]/90 hover:bg-[#12263b] border border-slate-600/80 hover:border-[#edd26f]/60 text-slate-100 font-bold text-xs cursor-pointer transition',
+        text: tr('← Voltar para o Login', '← Back to Sign In'),
+        on: {
+          click: () => {
+            this.mode = 'login';
+            this.feedback = null;
+            this.render();
+          },
+        },
+      });
+      this.formContainer.append(form, backBtn);
+      return;
+    }
+
+    if (this.mode === 'reset') {
+      this.cardHeaderKicker.textContent = tr('Segurança da Conta', 'Account Security');
+      this.cardHeaderTitle.textContent = tr('Definir Nova Senha', 'Set New Password');
+
+      const newPassInput = el('input', {
+        type: 'password',
+        attrs: { required: '', autocomplete: 'new-password' },
+        placeholder: tr('8+ chars, A-Z, a-z, 0-9 e símbolo', '8+ chars, A-Z, a-z, 0-9 & symbol'),
+        className: inputStyle,
+      });
+      const confirmPassInput = el('input', {
+        type: 'password',
+        attrs: { required: '', autocomplete: 'new-password' },
+        placeholder: tr('Repita a nova senha', 'Repeat new password'),
+        className: inputStyle,
+      });
+      const passwordChecklist = createPasswordChecklist();
+      newPassInput.addEventListener('input', () => {
+        passwordChecklist.update(newPassInput.value);
+      });
+      passwordChecklist.update('');
+
+      const submitBtn = el('button', {
+        type: 'submit',
+        disabled: this.busy,
+        className:
+          'btn-tactical-sheen w-full py-3 rounded-xl bg-gradient-to-r from-[#edd26f] to-[#c4a259] hover:brightness-110 disabled:opacity-50 text-slate-950 font-black text-sm shadow-lg cursor-pointer transition',
+        text: this.busy
+          ? tr('Salvando...', 'Saving...')
+          : tr('Salvar Nova Senha →', 'Save New Password →'),
+      });
+
+      const form = el(
+        'form',
+        {
+          className: 'space-y-3.5',
+          on: {
+            submit: (e) => {
+              e.preventDefault();
+              if (this.busy) return;
+              if (!validatePassword(newPassInput.value).valid) {
+                this.feedback = {
+                  text: tr(
+                    'A senha precisa ter 8+ caracteres, maiúscula, minúscula, número e símbolo.',
+                    'Password requires 8+ chars, uppercase, lowercase, a digit, and a symbol.'
+                  ),
+                  kind: 'error',
+                };
+                this.render();
+                return;
+              }
+              if (newPassInput.value !== confirmPassInput.value) {
+                this.feedback = {
+                  text: tr('As senhas não coincidem.', 'Passwords do not match.'),
+                  kind: 'error',
+                };
+                this.render();
+                return;
+              }
+              this.busy = true;
+              this.feedback = null;
+              void this.account
+                .completePasswordRecovery({ newPassword: newPassInput.value })
+                .then((res) => {
+                  this.busy = false;
+                  if (res.ok) {
+                    this.mode = 'login';
+                    this.feedback = {
+                      text: tr(
+                        'Senha redefinida com sucesso! Faça login com sua nova senha.',
+                        'Password reset successfully! Sign in with your new password.'
+                      ),
+                      kind: 'success',
+                    };
+                  } else {
+                    this.feedback = {
+                      text:
+                        res.error ??
+                        tr(
+                          'Não foi possível redefinir a senha. Tente novamente.',
+                          'Could not reset password. Try again.'
+                        ),
+                      kind: 'error',
+                    };
+                  }
+                  this.render();
+                });
+              this.render();
+            },
+          },
+        },
+        el(
+          'label',
+          { className: 'block space-y-1' },
+          el('span', {
+            className: 'text-[11px] font-semibold text-slate-300',
+            text: tr('Nova Senha', 'New Password'),
+          }),
+          newPassInput,
+          passwordChecklist.element
+        ),
+        el(
+          'label',
+          { className: 'block space-y-1' },
+          el('span', {
+            className: 'text-[11px] font-semibold text-slate-300',
+            text: tr('Confirmar Nova Senha', 'Confirm New Password'),
+          }),
+          confirmPassInput
+        ),
+        submitBtn
+      );
+
+      const cancelBtn = el('button', {
+        type: 'button',
+        className:
+          'w-full py-2.5 rounded-xl bg-[#091522]/90 hover:bg-[#12263b] border border-slate-600/80 hover:border-slate-400 text-slate-200 font-bold text-xs cursor-pointer transition',
+        text: tr('Cancelar e voltar ao login', 'Cancel and return to login'),
+        on: {
+          click: () => {
+            void this.account.cancelPasswordRecovery().then(() => {
+              this.mode = 'login';
+              this.feedback = null;
+              this.render();
+            });
+          },
+        },
+      });
+      this.formContainer.append(form, cancelBtn);
+      return;
+    }
+
     this.cardHeaderKicker.textContent =
       this.mode === 'login'
         ? tr('Acesso Restrito', 'Restricted Access')
@@ -349,9 +618,15 @@ export class AuthView {
 
     const emailInput = el('input', {
       type: 'email',
+      value: this.lastEmail,
       attrs: { required: '', autocomplete: 'email' },
       placeholder: tr('voce@exemplo.com', 'you@example.com'),
       className: inputStyle,
+      on: {
+        input: () => {
+          this.lastEmail = emailInput.value;
+        },
+      },
     });
     const passInput = el('input', {
       type: 'password',
@@ -520,7 +795,27 @@ export class AuthView {
       el(
         'label',
         { className: 'block space-y-1' },
-        el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('Senha', 'Password') }),
+        el(
+          'div',
+          { className: 'flex items-center justify-between gap-2' },
+          el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('Senha', 'Password') }),
+          this.mode === 'login'
+            ? el('button', {
+                type: 'button',
+                className:
+                  'text-[11px] font-semibold text-[#edd26f] hover:text-[#f8e7a0] underline-offset-2 hover:underline cursor-pointer transition',
+                text: tr('Esqueci minha senha', 'Forgot password?'),
+                on: {
+                  click: () => {
+                    this.lastEmail = emailInput.value;
+                    this.mode = 'forgot';
+                    this.feedback = null;
+                    this.render();
+                  },
+                },
+              })
+            : ''
+        ),
         passInput,
         this.mode === 'signup' ? passwordChecklist.element : ''
       ),

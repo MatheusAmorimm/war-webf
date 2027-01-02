@@ -155,8 +155,11 @@ export class AccountModal {
   private readonly callbacks: AccountModalCallbacks;
 
   private activeTab: AccountModalTab = 'account';
-  private authMode: 'login' | 'signup' = 'login';
+  private authMode: 'login' | 'signup' | 'forgot' = 'login';
+  private lastGuestEmail = '';
   private busy = false;
+  private passwordBusy = false;
+  private passwordFeedback: { text: string; kind: 'error' | 'success' } | null = null;
   private confirmDelete = false;
   private feedback: { text: string; kind: 'error' | 'success' } | null = null;
   private draftAvatarPreset: AvatarPresetId = 'marshal';
@@ -287,6 +290,8 @@ export class AccountModal {
   open(tab: AccountModalTab = 'account'): void {
     this.activeTab = tab;
     this.feedback = null;
+    this.passwordFeedback = null;
+    this.passwordBusy = false;
     this.confirmDelete = false;
     this.draftAvatarInitialized = false;
     this.backdrop.classList.remove('hidden');
@@ -379,6 +384,8 @@ export class AccountModal {
             click: () => {
               this.activeTab = tab.id;
               this.feedback = null;
+              this.passwordFeedback = null;
+              this.passwordBusy = false;
               this.confirmDelete = false;
               if (tab.id === 'friends' && this.state.profile) {
                 void this.account.refreshSocial();
@@ -497,6 +504,176 @@ export class AccountModal {
               text: getAvatarLabel(preset.id),
             })
           );
+        })
+      )
+    );
+  }
+
+  private renderChangePasswordPanel(): HTMLElement {
+    const inputStyle =
+      'w-full px-3 py-2 rounded-lg bg-[#08121c] border border-slate-700 focus:border-[#c4a259] outline-none text-xs text-white';
+
+    const currentPassInput = el('input', {
+      type: 'password',
+      attrs: { required: '', autocomplete: 'current-password' },
+      placeholder: tr('Digite sua senha atual', 'Enter your current password'),
+      className: inputStyle,
+    });
+    const newPassInput = el('input', {
+      type: 'password',
+      attrs: { required: '', autocomplete: 'new-password' },
+      placeholder: tr('8+ chars, A-Z, a-z, 0-9 e símbolo', '8+ chars, A-Z, a-z, 0-9 & symbol'),
+      className: inputStyle,
+    });
+    const confirmPassInput = el('input', {
+      type: 'password',
+      attrs: { required: '', autocomplete: 'new-password' },
+      placeholder: tr('Repita a nova senha', 'Repeat new password'),
+      className: inputStyle,
+    });
+    const passwordChecklist = createPasswordChecklist();
+    newPassInput.addEventListener('input', () => {
+      passwordChecklist.update(newPassInput.value);
+    });
+    passwordChecklist.update('');
+
+    return el(
+      'form',
+      {
+        className: 'rounded-xl bg-[#08121c] border border-slate-800 p-4 space-y-3',
+        on: {
+          submit: (e) => {
+            e.preventDefault();
+            if (this.passwordBusy) return;
+            if (!currentPassInput.value) {
+              this.passwordFeedback = {
+                text: tr('Informe sua senha atual.', 'Enter your current password.'),
+                kind: 'error',
+              };
+              this.render();
+              return;
+            }
+            if (!validatePassword(newPassInput.value).valid) {
+              this.passwordFeedback = {
+                text: tr(
+                  'A nova senha precisa ter 8+ caracteres, maiúscula, minúscula, número e símbolo.',
+                  'New password requires 8+ chars, uppercase, lowercase, a digit, and a symbol.'
+                ),
+                kind: 'error',
+              };
+              this.render();
+              return;
+            }
+            if (newPassInput.value !== confirmPassInput.value) {
+              this.passwordFeedback = {
+                text: tr('As senhas não coincidem.', 'Passwords do not match.'),
+                kind: 'error',
+              };
+              this.render();
+              return;
+            }
+            if (newPassInput.value === currentPassInput.value) {
+              this.passwordFeedback = {
+                text: tr(
+                  'A nova senha precisa ser diferente da senha atual.',
+                  'New password must be different from your current password.'
+                ),
+                kind: 'error',
+              };
+              this.render();
+              return;
+            }
+
+            this.passwordBusy = true;
+            this.passwordFeedback = null;
+            void this.account
+              .changePassword({
+                currentPassword: currentPassInput.value,
+                newPassword: newPassInput.value,
+              })
+              .then((res) => {
+                this.passwordBusy = false;
+                if (res.ok) {
+                  const msg = tr('Senha alterada com sucesso!', 'Password updated successfully!');
+                  this.passwordFeedback = { text: msg, kind: 'success' };
+                  this.callbacks.onToast(msg, 'success');
+                } else {
+                  this.passwordFeedback = {
+                    text:
+                      res.error ??
+                      tr('Não foi possível alterar a senha.', 'Failed to update password.'),
+                    kind: 'error',
+                  };
+                }
+                this.render();
+              });
+            this.render();
+          },
+        },
+      },
+      el(
+        'div',
+        { className: 'space-y-0.5' },
+        el('div', {
+          className: 'text-xs font-black uppercase tracking-wider text-[#edd26f]',
+          text: tr('🔒 Alterar Senha', '🔒 Change Password'),
+        }),
+        el('p', {
+          className: 'text-[11px] text-slate-400',
+          text: tr(
+            'Confirme sua senha atual para definir uma nova senha forte.',
+            'Confirm your current password to set a new strong password.'
+          ),
+        })
+      ),
+      this.passwordFeedback
+        ? el('div', {
+            className:
+              this.passwordFeedback.kind === 'error'
+                ? 'rounded-lg bg-red-950/75 border border-red-500/65 px-3 py-2 text-xs text-red-200 font-semibold'
+                : 'rounded-lg bg-emerald-950/75 border border-emerald-500/65 px-3 py-2 text-xs text-emerald-200 font-semibold',
+            text: this.passwordFeedback.text,
+          })
+        : null,
+      el(
+        'label',
+        { className: 'block space-y-1' },
+        el('span', {
+          className: 'text-[11px] font-semibold text-slate-300',
+          text: tr('Senha atual', 'Current password'),
+        }),
+        currentPassInput
+      ),
+      el(
+        'label',
+        { className: 'block space-y-1.5' },
+        el('span', {
+          className: 'text-[11px] font-semibold text-slate-300',
+          text: tr('Nova senha', 'New password'),
+        }),
+        newPassInput,
+        passwordChecklist.element
+      ),
+      el(
+        'label',
+        { className: 'block space-y-1' },
+        el('span', {
+          className: 'text-[11px] font-semibold text-slate-300',
+          text: tr('Confirmar nova senha', 'Confirm new password'),
+        }),
+        confirmPassInput
+      ),
+      el(
+        'div',
+        { className: 'flex justify-end pt-1' },
+        el('button', {
+          type: 'submit',
+          disabled: this.passwordBusy,
+          className:
+            'px-5 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-50 text-slate-950 font-extrabold text-xs cursor-pointer',
+          text: this.passwordBusy
+            ? tr('Atualizando...', 'Updating...')
+            : tr('Atualizar Senha', 'Update Password'),
         })
       )
     );
@@ -808,6 +985,7 @@ export class AccountModal {
             })
           )
         ),
+        this.renderChangePasswordPanel(),
         this.renderLgpdPanel()
       );
       return;
@@ -858,10 +1036,24 @@ export class AccountModal {
       })
     );
 
-    const emailInput = el('input', { type: 'email', attrs: { required: '' }, placeholder: 'you@example.com', className: inputStyle });
+    const emailInput = el('input', {
+      type: 'email',
+      value: this.lastGuestEmail,
+      attrs: { required: '', autocomplete: 'email' },
+      placeholder: 'you@example.com',
+      className: inputStyle,
+      on: {
+        input: () => {
+          this.lastGuestEmail = emailInput.value;
+        },
+      },
+    });
     const passInput = el('input', {
       type: 'password',
-      attrs: { required: '' },
+      attrs: {
+        required: '',
+        autocomplete: this.authMode === 'login' ? 'current-password' : 'new-password',
+      },
       placeholder:
         this.authMode === 'login'
           ? tr('Sua senha', 'Your password')
@@ -877,6 +1069,106 @@ export class AccountModal {
     };
     passInput.addEventListener('input', updateChecklist);
     updateChecklist();
+
+    if (this.authMode === 'forgot') {
+      this.bodyEl.append(
+        this.renderAvatarPicker(this.draftAvatarPreset, this.draftAvatarPhoto, (preset, photo) => {
+          this.draftAvatarPreset = preset;
+          this.draftAvatarPhoto = photo;
+          this.account.updateGuestAvatar({ avatarPreset: preset, avatarPhoto: photo });
+          this.callbacks.onToast(tr('Avatar salvo!', 'Avatar saved!'), 'success');
+          this.render();
+        }),
+        el(
+          'form',
+          {
+            className: 'space-y-3 rounded-xl bg-[#08121c] border border-slate-800 p-4',
+            on: {
+              submit: (e) => {
+                e.preventDefault();
+                if (honeypot.isTripped()) {
+                  this.account.reportSecurityTrap('ui_honeypot');
+                  return;
+                }
+                if (!submitGuard.canSubmit()) {
+                  this.account.reportSecurityTrap('bot_submit_burst');
+                  return;
+                }
+                submitGuard.markSubmitted();
+                this.lastGuestEmail = emailInput.value;
+                this.busy = true;
+                this.feedback = null;
+                void this.account.requestPasswordReset({ email: emailInput.value }).then((res) => {
+                  this.busy = false;
+                  this.feedback = res.ok
+                    ? {
+                        text: tr(
+                          'Se o e-mail estiver cadastrado, enviaremos um link para redefinir sua senha. Confira também a caixa de spam.',
+                          'If this email is registered, we will send a password reset link shortly. Check your spam folder too.'
+                        ),
+                        kind: 'success',
+                      }
+                    : {
+                        text:
+                          res.error ??
+                          tr('Não foi possível enviar o link agora.', 'Could not send link right now.'),
+                        kind: 'error',
+                      };
+                  this.render();
+                });
+                this.render();
+              },
+            },
+          },
+          honeypot.element,
+          el('div', {
+            className: 'text-xs font-black uppercase tracking-wider text-[#edd26f]',
+            text: tr('Recuperar Senha', 'Reset Password'),
+          }),
+          el('p', {
+            className: 'text-[11px] text-slate-400',
+            text: tr(
+              'Informe seu e-mail. Se estiver cadastrado, enviaremos um link para redefinir sua senha.',
+              'Enter your email. If registered, we will send a link to reset your password.'
+            ),
+          }),
+          el(
+            'label',
+            { className: 'block space-y-1' },
+            el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('E-mail', 'Email') }),
+            emailInput
+          ),
+          el(
+            'div',
+            { className: 'flex flex-wrap items-center justify-between gap-2 pt-1' },
+            el('button', {
+              type: 'button',
+              className:
+                'px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer',
+              text: tr('← Voltar ao login', '← Back to login'),
+              on: {
+                click: () => {
+                  this.authMode = 'login';
+                  this.feedback = null;
+                  this.render();
+                },
+              },
+            }),
+            el('button', {
+              type: 'submit',
+              disabled: this.busy,
+              className:
+                'px-5 py-2 rounded-lg bg-[#c4a259] hover:bg-[#d8b76e] disabled:opacity-50 text-slate-950 font-extrabold text-xs cursor-pointer',
+              text: this.busy
+                ? tr('Enviando...', 'Sending...')
+                : tr('Enviar Link', 'Send Link'),
+            })
+          )
+        ),
+        this.renderLgpdPanel()
+      );
+      return;
+    }
 
     this.bodyEl.append(
       this.renderAvatarPicker(this.draftAvatarPreset, this.draftAvatarPhoto, (preset, photo) => {
@@ -965,7 +1257,27 @@ export class AccountModal {
         el(
           'label',
           { className: 'block space-y-1.5' },
-          el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('Senha', 'Password') }),
+          el(
+            'div',
+            { className: 'flex items-center justify-between gap-2' },
+            el('span', { className: 'text-[11px] font-semibold text-slate-300', text: tr('Senha', 'Password') }),
+            this.authMode === 'login'
+              ? el('button', {
+                  type: 'button',
+                  className:
+                    'text-[11px] font-semibold text-[#edd26f] hover:text-[#f8e7a0] underline-offset-2 hover:underline cursor-pointer transition',
+                  text: tr('Esqueci minha senha', 'Forgot password?'),
+                  on: {
+                    click: () => {
+                      this.lastGuestEmail = emailInput.value;
+                      this.authMode = 'forgot';
+                      this.feedback = null;
+                      this.render();
+                    },
+                  },
+                })
+              : ''
+          ),
           passInput,
           this.authMode === 'signup' ? passwordChecklist.element : ''
         ),
