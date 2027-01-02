@@ -327,53 +327,6 @@ export class AppController {
       },
       onToast: (msg, kind) => this.modals.showToast(msg, kind),
     });
-    let wasSignedIn = Boolean(deps.account.getState().profile);
-    deps.account.subscribe((acct) => {
-      const pendingFriends = acct.friends.filter(
-        (f) => f.status === 'pending' && f.direction === 'incoming'
-      ).length;
-      this.lobbyView.setAccountState(acct, pendingFriends + acct.invites.length);
-      this.hubView.setAccountState(acct);
-      this.gameView.setOperatorMode(acct.isOperator);
-      if (!acct.isOperator) {
-        this.opsConsoleModal.close();
-      }
-
-      // Ensure password recovery links always show the login/reset screen.
-      if (acct.passwordRecoveryPending && this.screen !== 'auth') {
-        this.setScreen('auth');
-      }
-
-      // Immediate redirect to Login if user signs out or session expires (no reload required).
-      if (wasSignedIn && !acct.profile && acct.ready && this.screen !== 'auth') {
-        wasSignedIn = false;
-        this.handleSignedOut();
-        return;
-      }
-      wasSignedIn = Boolean(acct.profile);
-
-      if (
-        this.activeInvitePopupId !== null &&
-        !acct.invites.some((i) => i.id === this.activeInvitePopupId)
-      ) {
-        this.dismissInvitePopup();
-      }
-
-      // Show a dedicated notification popup whenever a new game invite arrives live.
-      if (!acct.ready) return;
-      if (!this.inviteIdsSeeded) {
-        this.inviteIdsSeeded = true;
-        for (const inv of acct.invites) this.knownInviteIds.add(inv.id);
-        return;
-      }
-      for (const inv of acct.invites) {
-        if (!this.knownInviteIds.has(inv.id)) {
-          this.knownInviteIds.add(inv.id);
-          this.showInviteNotification(inv);
-          this.deps.audio.play('turn');
-        }
-      }
-    });
 
     this.gameView = new GameView({
       onNextPhase: () => {
@@ -493,6 +446,56 @@ export class AppController {
       this.gameView.element
     );
     this.setScreen('auth');
+
+    // Subscribe only after all views and modals (including gameView) are instantiated,
+    // because AccountPort.subscribe invokes the listener synchronously.
+    let wasSignedIn = Boolean(deps.account.getState().profile);
+    deps.account.subscribe((acct) => {
+      const pendingFriends = acct.friends.filter(
+        (f) => f.status === 'pending' && f.direction === 'incoming'
+      ).length;
+      this.lobbyView.setAccountState(acct, pendingFriends + acct.invites.length);
+      this.hubView.setAccountState(acct);
+      this.gameView.setOperatorMode(acct.isOperator);
+      if (!acct.isOperator) {
+        this.opsConsoleModal.close();
+      }
+
+      // Ensure password recovery links always show the login/reset screen.
+      if (acct.passwordRecoveryPending && this.screen !== 'auth') {
+        this.setScreen('auth');
+      }
+
+      // Immediate redirect to Login if user signs out or session expires (no reload required).
+      if (wasSignedIn && !acct.profile && acct.ready && this.screen !== 'auth') {
+        wasSignedIn = false;
+        this.handleSignedOut();
+        return;
+      }
+      wasSignedIn = Boolean(acct.profile);
+
+      if (
+        this.activeInvitePopupId !== null &&
+        !acct.invites.some((i) => i.id === this.activeInvitePopupId)
+      ) {
+        this.dismissInvitePopup();
+      }
+
+      // Show a dedicated notification popup whenever a new game invite arrives live.
+      if (!acct.ready) return;
+      if (!this.inviteIdsSeeded) {
+        this.inviteIdsSeeded = true;
+        for (const inv of acct.invites) this.knownInviteIds.add(inv.id);
+        return;
+      }
+      for (const inv of acct.invites) {
+        if (!this.knownInviteIds.has(inv.id)) {
+          this.knownInviteIds.add(inv.id);
+          this.showInviteNotification(inv);
+          this.deps.audio.play('turn');
+        }
+      }
+    });
 
     subscribeLocale(() => {
       this.authView.refreshLocale();
