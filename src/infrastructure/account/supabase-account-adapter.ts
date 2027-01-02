@@ -172,6 +172,9 @@ function translateAuthError(message: string): string {
   if (lower.includes('error sending recovery')) {
     return 'Erro ao enviar e-mail de recuperação. Verifique a configuração SMTP no Supabase.';
   }
+  if (lower.includes('auth session missing')) {
+    return 'Sessão de recuperação expirada ou ausente. Solicite um novo link por e-mail.';
+  }
   if (lower.includes('duplicate key') || lower.includes('unique')) return 'Este nome de usuário já está em uso.';
   return message;
 }
@@ -336,8 +339,10 @@ export class SupabaseAccountAdapter implements AccountPort {
   private readonly presenceClientId = generatePresenceClientId();
 
   private client: SupabaseClient | null = null;
+  private clientPromise: Promise<SupabaseClient | null> | null = null;
   private authUser: User | null = null;
   private recoveryMode = false;
+  private recoverySession: { accessToken: string; refreshToken: string } | null = null;
   private socialPollTimer: number | null = null;
   private presenceTimer: number | null = null;
   private lastPresenceKey = '';
@@ -394,16 +399,27 @@ export class SupabaseAccountAdapter implements AccountPort {
   private async ensureClient(): Promise<SupabaseClient | null> {
     if (!this.configured) return null;
     if (this.client) return this.client;
-    const { createClient } = await import('@supabase/supabase-js');
-    this.client = createClient(this.url, this.anonKey, {
-      auth: {
-        // Security: keep JWT sessions strictly in memory so reopening/reloading never auto-logs in.
-        persistSession: false,
-        autoRefreshToken: true,
-        detectSessionInUrl: false,
-      },
-    });
-    return this.client;
+    if (this.clientPromise) return this.clientPromise;
+
+    this.clientPromise = import('@supabase/supabase-js')
+      .then(({ createClient }) => {
+        if (!this.client) {
+          this.client = createClient(this.url, this.anonKey, {
+            auth: {
+              // Security: keep JWT sessions strictly in memory so reopening/reloading never auto-logs in.
+              persistSession: false,
+              autoRefreshToken: true,
+              detectSessionInUrl: false,
+            },
+          });
+        }
+        return this.client;
+      })
+      .catch((err) => {
+        this.clientPromise = null;
+        throw err;
+      });
+    return this.clientPromise;
   }
 
   async init(): Promise<void> {
@@ -429,7 +445,9 @@ export class SupabaseAccountAdapter implements AccountPort {
 
     client.auth.onAuthStateChange((_event, session) => {
       if (this.recoveryMode || _event === 'PASSWORD_RECOVERY') {
-        this.authUser = session?.user ?? null;
+        if (session?.user) {
+          this.authUser = session.user;
+        }
         return;
       }
       const nextUser = session?.user ?? null;
@@ -884,6 +902,7 @@ export class SupabaseAccountAdapter implements AccountPort {
 
       if (res.error || !res.data.user) {
         this.recoveryMode = false;
+        this.recoverySession = null;
         this.authUser = null;
         this.emit({ passwordRecoveryPending: false });
         return {
@@ -892,11 +911,36 @@ export class SupabaseAccountAdapter implements AccountPort {
         };
       }
 
+      this.recoverySession = res.data.session
+        ? {
+            accessToken: res.data.session.access_token,
+            refreshToken: res.data.session.refresh_token,
+          }
+        : token.kind === 'session_tokens'
+          ? {
+              accessToken: token.accessToken,
+              refreshToken: token.refreshToken,
+            }
+          : null;
+
+      const sessCheck = await client.auth.getSession();
+      if (!sessCheck.data.session && this.recoverySession) {
+        await withTimeout(
+          client.auth.setSession({
+            access_token: this.recoverySession.accessToken,
+            refresh_token: this.recoverySession.refreshToken,
+          }),
+          DEFAULT_REQUEST_TIMEOUT_MS,
+          TIMEOUT_MSG
+        );
+      }
+
       this.authUser = res.data.user;
       this.emit({ passwordRecoveryPending: true, profile: null });
       return { ok: true };
     } catch (err) {
       this.recoveryMode = false;
+      this.recoverySession = null;
       this.authUser = null;
       this.emit({ passwordRecoveryPending: false });
       return {
@@ -925,6 +969,21 @@ export class SupabaseAccountAdapter implements AccountPort {
     }
 
     try {
+      const sessCheck = await client.auth.getSession();
+      if (!sessCheck.data.session && this.recoverySession) {
+        const rehydrate = await withTimeout(
+          client.auth.setSession({
+            access_token: this.recoverySession.accessToken,
+            refresh_token: this.recoverySession.refreshToken,
+          }),
+          DEFAULT_REQUEST_TIMEOUT_MS,
+          TIMEOUT_MSG
+        );
+        if (rehydrate.error) {
+          return { ok: false, error: translateAuthError(rehydrate.error.message) };
+        }
+      }
+
       const { error } = await withTimeout(
         client.auth.updateUser({ password: params.newPassword }),
         DEFAULT_REQUEST_TIMEOUT_MS,
@@ -940,6 +999,7 @@ export class SupabaseAccountAdapter implements AccountPort {
         // Ignore signOut cleanup errors after successful password change.
       }
       this.recoveryMode = false;
+      this.recoverySession = null;
       this.authUser = null;
       this.emit({ passwordRecoveryPending: false, profile: null });
       return { ok: true };
@@ -953,6 +1013,7 @@ export class SupabaseAccountAdapter implements AccountPort {
 
   async cancelPasswordRecovery(): Promise<void> {
     this.recoveryMode = false;
+    this.recoverySession = null;
     this.authUser = null;
     if (this.client) {
       try {
@@ -1027,6 +1088,8 @@ export class SupabaseAccountAdapter implements AccountPort {
 
   async signOut(): Promise<void> {
     this.stopSocialPolling();
+    this.recoveryMode = false;
+    this.recoverySession = null;
     if (this.client) {
       await this.client.auth.signOut();
     }

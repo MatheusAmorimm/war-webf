@@ -212,6 +212,13 @@ describe('Security hardening (SQLi, XSS, code injection, timeouts)', () => {
     expect(sql).toContain('public.grant_operator_role(');
     expect(sql).toContain('grant execute on function public.record_edge_security_event(text, text, text) to service_role;');
     expect(sql).toContain('trg_guard_match_insert');
+
+    const sql007 = readFileSync(
+      path.resolve(process.cwd(), 'supabase/migrations/007_cascade_profile_delete_to_auth_user.sql'),
+      'utf8'
+    );
+    expect(sql007).toContain('revoke all on function private.delete_auth_user_on_profile_delete() from public, anon, authenticated;');
+    expect(sql007).toContain('trg_delete_auth_user_on_profile_delete');
   });
 
   it('enforces strong password complexity (8+, uppercase, lowercase, digit, and symbol)', () => {
